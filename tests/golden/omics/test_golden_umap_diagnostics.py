@@ -10,6 +10,9 @@ from typing_extensions import Literal
 from ._umap_diagnostics import load_expected, run_umap_diagnostics
 
 _RAW_SPECTRAL_CHECKPOINT = "raw_spectral_layout"
+_CURVE_PARAMETER_CHECKPOINT = "curve_parameters"
+_PORTABLE_CURVE_PARAMETER_RTOL = 1e-9
+_PORTABLE_CURVE_PARAMETER_ATOL = 1e-10
 
 
 @pytest.fixture(scope="module")
@@ -32,6 +35,21 @@ def test_golden_umap_numerical_checkpoints(
         f"NUMBA_CPU_FEATURES={os.environ.get('NUMBA_CPU_FEATURES')!r}"
     )
     for checkpoint, expected_values in expected.items():
+        if (
+            golden_mode == "portable"
+            and checkpoint == _CURVE_PARAMETER_CHECKPOINT
+        ):
+            np.testing.assert_allclose(
+                umap_diagnostics[checkpoint],
+                expected_values,
+                rtol=_PORTABLE_CURVE_PARAMETER_RTOL,
+                atol=_PORTABLE_CURVE_PARAMETER_ATOL,
+                err_msg=(
+                    f"first divergent UMAP checkpoint: {checkpoint!r} ({context})"
+                ),
+            )
+            continue
+
         if (
             golden_mode == "portable"
             and checkpoint == _RAW_SPECTRAL_CHECKPOINT

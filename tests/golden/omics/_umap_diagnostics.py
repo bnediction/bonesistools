@@ -10,7 +10,6 @@ import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix
 
 from bonesistools.omics.tools._embedding import (
-    _canonicalize_umap_curve_parameters,
     _orient_umap_spectral_layout,
     _prepare_umap_graph_for_embedding,
     _reproducible_umap_embedding,
@@ -35,8 +34,9 @@ def run_umap_diagnostics() -> Dict[str, np.ndarray]:
     spectral_layout = cast(Any, getattr(umap_module, "spectral_layout"))
     noisy_scale_coords = cast(Any, getattr(umap_module, "noisy_scale_coords"))
 
-    a, b = _canonicalize_umap_curve_parameters(
-        *cast(Tuple[float, float], find_ab_params(1.0, 0.5))
+    a, b = cast(
+        Tuple[float, float],
+        find_ab_params(1.0, 0.5),
     )
     prepared_graph = cast(
         coo_matrix,

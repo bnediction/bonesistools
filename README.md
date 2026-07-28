@@ -5,7 +5,9 @@
 
 # BoNesisTools
 
-`BoNesisTools` provides Python-implemented toolkits for upstream and downstream analyses around the [BoNesis](https://github.com/bnediction/bonesis) ecosystem.
+Python toolkit for the executable Boolean modeling stack, from omics data to symbolic analyses.
+
+`BoNesisTools` provides Python-implemented toolkits for the executable Boolean modeling stack, from omics data to symbolic analyses.
 
 The package provides:
 

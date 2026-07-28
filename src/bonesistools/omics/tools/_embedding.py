@@ -564,8 +564,9 @@ def umap(
     simplicial_set_embedding = _reproducible_umap_embedding(umap_umap_module)
     with threadpool_limits(limits=n_jobs):
         if a is None or b is None:
-            a, b = _canonicalize_umap_curve_parameters(
-                *cast(Tuple[float, float], find_ab_params(spread, min_dist))
+            a, b = cast(
+                Tuple[float, float],
+                find_ab_params(spread, min_dist),
             )
 
         init, graph = _umap_initialization(
