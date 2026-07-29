@@ -23,14 +23,16 @@ BONESISTOOLS_RUN_GOLDEN=1 pytest tests/golden --golden-mode=strict
 Two comparison contracts are available:
 
 * `strict` is the default and requires bitwise equality with golden arrays. It
-  is selected by the adaptive GitHub-hosted Linux job on Meteor Lake. The only
-  numerical exception is `hvg_loess.score`, compared with `rtol=0` and
-  `atol=2e-15`; its selected genes, mask and ranks remain exact;
-* `portable` is selected by the adaptive Linux job on other processors and is
-  always used by the macOS and Windows matrix entries. Stable structures
-  remain exact, narrowly varying floating-point stages use explicit
-  tolerances, and non-convex final embeddings are checked through numerical
-  and neighborhood-quality invariants.
+  is selected by the adaptive GitHub-hosted Linux job unless the detected
+  architecture has a confirmed numerical divergence. The only numerical
+  exception is `hvg_loess.score`, compared with `rtol=0` and `atol=2e-15`; its
+  selected genes, mask and ranks remain exact;
+* `portable` is selected for explicitly documented incompatible Linux
+  architectures, currently Emerald Rapids, and is always used by the macOS and
+  Windows matrix entries. Stable structures remain exact, narrowly varying
+  floating-point stages use explicit tolerances, and non-convex final
+  embeddings are checked through numerical and neighborhood-quality
+  invariants.
 
 The mode is selected explicitly rather than inferred from the operating
 system. Run the compatibility contract locally with:

@@ -38,7 +38,7 @@ jobs:
       - name: Install package and pyright
         run: |
           pip install -e ".[all]"
-          pip install ipython pyright
+          pip install colomoto_jupyter ipython mpbn pyright
 
       - name: Run pyright
         run: pyright -p .
@@ -129,21 +129,38 @@ jobs:
           case "$cpu" in
             meteorlake)
               cpu_label="Meteor Lake"
-              mode="strict"
               ;;
             emeraldrapids)
               cpu_label="Emerald Rapids"
-              mode="portable"
               ;;
             sapphirerapids)
               cpu_label="Sapphire Rapids"
-              mode="portable"
+              ;;
+            znver1)
+              cpu_label="AMD Zen 1"
+              ;;
+            znver2)
+              cpu_label="AMD Zen 2"
+              ;;
+            znver3)
+              cpu_label="AMD Zen 3"
+              ;;
+            znver4)
+              cpu_label="AMD Zen 4"
+              ;;
+            znver5)
+              cpu_label="AMD Zen 5"
               ;;
             *)
               cpu_label="$cpu"
-              mode="portable"
               ;;
           esac
+
+          if [[ "$cpu" == "emeraldrapids" ]]; then
+            mode="portable"
+          else
+            mode="strict"
+          fi
 
           echo "cpu_label=$cpu_label" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"

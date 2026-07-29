@@ -188,10 +188,18 @@ The canonical Meteor Lake environment uses the strict contract, requiring
 bitwise equality for stored arrays. The sole numerical exception is
 `hvg_loess.score`, compared with `rtol=0` and `atol=2e-15`; its mask, ranks and
 selected genes remain exact. The GitHub-hosted Linux entry detects its CPU at
-runtime and uses the strict contract on Meteor Lake or the portable contract
-otherwise. The macOS and Windows entries always use the portable contract.
-This selection reflects the numerical architecture rather than the operating
-system alone.
+runtime and uses the strict contract by default. Architectures with a confirmed
+numerical divergence are explicitly assigned the portable contract; this
+currently applies to Emerald Rapids. A newly observed Linux architecture runs
+strictly until its results have been reviewed and documented. The macOS and
+Windows entries always use the portable contract. This selection reflects the
+numerical architecture rather than the operating system alone.
+
+| LLVM host CPU | CI mode | Status |
+| --- | --- | --- |
+| `meteorlake` | strict | Canonical reference architecture; strict suite validated. |
+| `emeraldrapids` | portable | Strict numerical divergences observed. |
+| Other Linux architectures | strict | Evaluated strictly until reviewed. |
 
 The omics golden isolates dependencies between tested stages. A stage is
 collected and compared independently, then its frozen reference is supplied to
