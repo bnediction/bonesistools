@@ -184,13 +184,14 @@ Golden tests compare current outputs against validated references under
 `tests/golden/expected/`. They are acceptance tests for important scientific
 workflows, not immutable mathematical truths.
 
-The canonical Linux job uses the strict contract and requires bitwise equality
-for stored arrays. The sole numerical exception is `hvg_loess.score`, compared
-with `rtol=0` and `atol=2e-15`; its mask, ranks and selected genes remain exact.
-The macOS and Windows golden matrix entries use the portable contract. This
-selection is explicit in CI and is not inferred from the operating system,
-allowing any future non-canonical Linux runner to use the portable contract as
-well.
+The canonical Meteor Lake environment uses the strict contract, requiring
+bitwise equality for stored arrays. The sole numerical exception is
+`hvg_loess.score`, compared with `rtol=0` and `atol=2e-15`; its mask, ranks and
+selected genes remain exact. The GitHub-hosted Linux entry detects its CPU at
+runtime and uses the strict contract on Meteor Lake or the portable contract
+otherwise. The macOS and Windows entries always use the portable contract.
+This selection reflects the numerical architecture rather than the operating
+system alone.
 
 The omics golden isolates dependencies between tested stages. A stage is
 collected and compared independently, then its frozen reference is supplied to

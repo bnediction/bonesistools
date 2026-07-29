@@ -30,9 +30,8 @@ The GitHub CI separates static checks and three test matrices:
 - `pyright`: static typing with the `pyproject.toml` configuration;
 - `reproducibility (Linux | macOS ARM64 | Windows x64)`: live resource
   checks against deterministic signatures on Python 3.13;
-- `golden (Linux, strict)`;
-- `golden (macOS ARM64, portable)`;
-- `golden (Windows x64, portable)`;
+- `golden (Linux, adaptive)`: strict on Meteor Lake, portable otherwise;
+- `golden (macOS ARM64 | Windows x64, portable)`;
 - `import (Linux, 3.7 | 3.8 | 3.9)`;
 - `test (Linux, 3.10 | 3.11 | 3.12 | 3.13)`;
 - `test (macOS ARM64, 3.13)`;
@@ -86,9 +85,10 @@ algorithms:
 BONESISTOOLS_RUN_GOLDEN=1 pytest tests/golden --golden-mode=portable
 ```
 
-CI selects the contract explicitly. It does not infer it from the operating
-system: the Linux matrix entry is strict, while the macOS and Windows entries
-are portable.
+CI selects the contract from the numerical architecture. The GitHub-hosted
+Linux entry detects its CPU at runtime and uses the strict contract on Meteor
+Lake or the portable contract otherwise. The macOS and Windows entries always
+use the portable contract.
 
 Regenerate expected outputs intentionally with:
 

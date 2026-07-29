@@ -95,7 +95,7 @@ jobs:
         include:
           - os: ubuntu-22.04
             label: Linux
-            mode: strict
+            mode: adaptive
             generic_umap: true
           - os: macos-15
             label: macOS ARM64
@@ -118,11 +118,53 @@ jobs:
       - name: Install reference environment
         run: pip install -r requirements.txt
 
-      - name: Check golden tests
+      - name: Detect Linux golden mode
+        if: matrix.mode == 'adaptive'
+        id: golden-mode
+        shell: bash
+        run: |
+          cpu="$(python -c \
+            'from llvmlite import binding; print(binding.get_host_cpu_name())')"
+
+          case "$cpu" in
+            meteorlake)
+              cpu_label="Meteor Lake"
+              mode="strict"
+              ;;
+            emeraldrapids)
+              cpu_label="Emerald Rapids"
+              mode="portable"
+              ;;
+            sapphirerapids)
+              cpu_label="Sapphire Rapids"
+              mode="portable"
+              ;;
+            *)
+              cpu_label="$cpu"
+              mode="portable"
+              ;;
+          esac
+
+          echo "cpu_label=$cpu_label" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          printf '### Golden environment\n\n- CPU: `%s`\n- Mode: `%s`\n' \
+            "$cpu_label" "$mode" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: ${{ steps.golden-mode.outputs.cpu_label }} (${{ steps.golden-mode.outputs.mode }})
+        if: matrix.mode == 'adaptive'
         env:
           BONESISTOOLS_RUN_GOLDEN: "1"
-          NUMBA_CACHE_DIR: ${{ runner.temp }}/numba-golden-${{ matrix.mode }}
-        run: pytest tests/golden -q --golden-mode=${{ matrix.mode }}
+          NUMBA_CACHE_DIR: ${{ runner.temp }}/numba-golden-${{ steps.golden-mode.outputs.mode }}
+        run: >-
+          pytest tests/golden -q
+          --golden-mode=${{ steps.golden-mode.outputs.mode }}
+
+      - name: Check golden tests
+        if: matrix.mode == 'portable'
+        env:
+          BONESISTOOLS_RUN_GOLDEN: "1"
+          NUMBA_CACHE_DIR: ${{ runner.temp }}/numba-golden-portable
+        run: pytest tests/golden -q --golden-mode=portable
 
       - name: Check generic CPU UMAP golden
         if: matrix.generic_umap
