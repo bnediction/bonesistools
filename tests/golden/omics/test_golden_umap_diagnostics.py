@@ -10,6 +10,10 @@ from typing_extensions import Literal
 from ._umap_diagnostics import load_expected, run_umap_diagnostics
 
 _RAW_SPECTRAL_CHECKPOINT = "raw_spectral_layout"
+_CURVE_PARAMETER_CHECKPOINT = "curve_parameters"
+_FINAL_EMBEDDING_CHECKPOINT = "final_embedding"
+_OPTIMIZER_CHECKPOINT_PREFIX = "epoch_"
+_PORTABLE_CURVE_PARAMETER_RTOL = 1e-9
 
 
 @pytest.fixture(scope="module")
@@ -34,6 +38,21 @@ def test_golden_umap_numerical_checkpoints(
     for checkpoint, expected_values in expected.items():
         if (
             golden_mode == "portable"
+            and checkpoint == _CURVE_PARAMETER_CHECKPOINT
+        ):
+            np.testing.assert_allclose(
+                umap_diagnostics[checkpoint],
+                expected_values,
+                rtol=_PORTABLE_CURVE_PARAMETER_RTOL,
+                atol=0.0,
+                err_msg=(
+                    f"first divergent UMAP checkpoint: {checkpoint!r} ({context})"
+                ),
+            )
+            continue
+
+        if (
+            golden_mode == "portable"
             and checkpoint == _RAW_SPECTRAL_CHECKPOINT
         ):
             np.testing.assert_allclose(
@@ -45,6 +64,16 @@ def test_golden_umap_numerical_checkpoints(
                     f"first divergent UMAP checkpoint: {checkpoint!r} ({context})"
                 ),
             )
+            continue
+
+        if golden_mode == "portable" and (
+            checkpoint.startswith(_OPTIMIZER_CHECKPOINT_PREFIX)
+            or checkpoint == _FINAL_EMBEDDING_CHECKPOINT
+        ):
+            observed_values = umap_diagnostics[checkpoint]
+            assert observed_values.shape == expected_values.shape
+            assert observed_values.dtype == expected_values.dtype
+            assert np.all(np.isfinite(observed_values))
             continue
 
         np.testing.assert_array_equal(

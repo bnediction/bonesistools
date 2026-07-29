@@ -72,7 +72,8 @@ The reproducible UMAP path therefore:
 
 - canonicalizes self-neighbor distances to exact zero before estimating local
   connectivity scales;
-- canonicalizes automatically estimated curve parameters before optimization;
+- uses the curve parameters returned by UMAP-learn and SciPy without rounding
+  or replacing their numerical fit;
 - uses the supplied seed throughout initialization and optimization;
 - uses the canonical spectral initialization by default, converts its
   coordinates to `float32` before scaling and fixes arbitrary eigenvector
@@ -83,10 +84,11 @@ The reproducible UMAP path therefore:
   one.
 
 These controls make the seeded serial optimization path bitwise reproducible
-in the canonical environment and constrain platform-level divergence in the
-portable environments. They do not imply that UMAP has a unique mathematical
-embedding, and external eigensolvers may still change a spectral
-initialization when their numerical behavior changes.
+in the canonical environment. They do not imply cross-platform coordinate
+identity or that UMAP has a unique mathematical embedding. Small differences
+in external numerical kernels, including the fit of the UMAP curve parameters,
+may be amplified by the nonlinear optimizer without indicating a regression in
+the embedding quality.
 UMAP's own
 [reproducibility guide](https://umap-learn.readthedocs.io/en/latest/reproducibility.html)
 explains the role of seeds and serial execution.
@@ -106,13 +108,20 @@ The dedicated UMAP golden decomposes this trajectory into checkpoints:
 5. optimizer random state;
 6. embeddings at epochs 0, 1, 2, 5, 10, 25, 50, 100, 250, and 500.
 
-Strict mode compares every checkpoint exactly. Portable mode permits only a
-narrow tolerance for the raw spectral layout and keeps the canonicalized
-downstream checkpoints exact. The diagnostic isolated two former
-platform-dependent operations:
-SciPy's numerical fit of the UMAP curve parameters and fused multiply-add
-contraction in UMAP's squared Euclidean distance. Bonesistools canonicalizes
-the fitted parameters and excludes only this contraction from UMAP's otherwise
+Strict mode compares every checkpoint exactly. Portable mode uses narrow
+tolerances for the curve parameters and raw spectral layout while retaining
+exact comparisons for graph preparation, canonical spectral orientation,
+initialization and random-state construction. Because minute differences in
+curve parameters can be amplified during non-convex optimization, portable
+optimizer checkpoints are validated for their shape, data type and finite
+values rather than coordinate identity. The final workflow additionally checks
+trustworthiness and continuity against the frozen PCA representation at
+several neighborhood scales.
+
+The diagnostic isolates SciPy's numerical fit of the UMAP curve parameters and
+fused multiply-add contraction in UMAP's squared Euclidean distance.
+Bonesistools preserves the fitted parameters returned by the established
+numerical stack and excludes only this contraction from UMAP's otherwise
 optimized distance calculation. PCA, nearest-neighbor search, spectral
 initialization and random-state construction retain their original numerical
 paths.

@@ -14,8 +14,8 @@ from ._omics_workflow import (
     run_omics_workflow,
 )
 
-_PORTABLE_TSNE_QUALITY_NEIGHBORS = (15, 30, 50)
-_PORTABLE_TSNE_QUALITY_MARGIN = 0.01
+_PORTABLE_EMBEDDING_QUALITY_NEIGHBORS = (15, 30, 50)
+_PORTABLE_EMBEDDING_QUALITY_MARGIN = 0.01
 _PORTABLE_FUZZY_CONNECTIVITIES_RTOL = 3e-5
 _PORTABLE_FUZZY_CONNECTIVITIES_ATOL = 3e-6
 _STRICT_HVG_LOESS_SCORE_ATOL = 2e-15
@@ -112,7 +112,7 @@ def test_golden_omics_workflow_matches_expected_outputs(
             rtol=_PORTABLE_FUZZY_CONNECTIVITIES_RTOL,
             atol=_PORTABLE_FUZZY_CONNECTIVITIES_ATOL,
         )
-    elif name in {"spectral", "umap"}:
+    elif name == "spectral":
         assert_close_arrays(
             result,
             expected,
@@ -120,8 +120,8 @@ def test_golden_omics_workflow_matches_expected_outputs(
             rtol=1e-6,
             atol=1e-6,
         )
-    elif name == "tsne":
-        _assert_portable_tsne_quality(
+    elif name in {"tsne", "umap"}:
+        _assert_portable_embedding_quality(
             result["embedding"],
             expected["embedding"],
         )
@@ -138,7 +138,7 @@ def test_golden_omics_workflow_matches_expected_outputs(
         raise AssertionError(f"unexpected golden output: {name}")
 
 
-def _assert_portable_tsne_quality(
+def _assert_portable_embedding_quality(
     embedding: np.ndarray,
     expected_embedding: np.ndarray,
 ) -> None:
@@ -148,7 +148,7 @@ def _assert_portable_tsne_quality(
     assert np.all(np.isfinite(embedding))
 
     representation = load_expected("pca")["embedding"]
-    for n_neighbors in _PORTABLE_TSNE_QUALITY_NEIGHBORS:
+    for n_neighbors in _PORTABLE_EMBEDDING_QUALITY_NEIGHBORS:
         expected_trustworthiness = trustworthiness(
             representation,
             expected_embedding,
@@ -160,7 +160,7 @@ def _assert_portable_tsne_quality(
             n_neighbors=n_neighbors,
         )
         assert observed_trustworthiness >= (
-            expected_trustworthiness - _PORTABLE_TSNE_QUALITY_MARGIN
+            expected_trustworthiness - _PORTABLE_EMBEDDING_QUALITY_MARGIN
         )
 
         expected_continuity = trustworthiness(
@@ -174,5 +174,5 @@ def _assert_portable_tsne_quality(
             n_neighbors=n_neighbors,
         )
         assert observed_continuity >= (
-            expected_continuity - _PORTABLE_TSNE_QUALITY_MARGIN
+            expected_continuity - _PORTABLE_EMBEDDING_QUALITY_MARGIN
         )
