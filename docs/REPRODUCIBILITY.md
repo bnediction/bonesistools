@@ -190,16 +190,17 @@ bitwise equality for stored arrays. The sole numerical exception is
 selected genes remain exact. The GitHub-hosted Linux entry detects its CPU at
 runtime and uses the strict contract by default. Architectures with a confirmed
 numerical divergence are explicitly assigned the portable contract; this
-currently applies to Emerald Rapids. A newly observed Linux architecture runs
-strictly until its results have been reviewed and documented. The macOS and
-Windows entries always use the portable contract. This selection reflects the
-numerical architecture rather than the operating system alone.
+currently applies to Emerald Rapids and Ice Lake Server. A newly observed Linux
+architecture runs strictly until its results have been reviewed and documented.
+The macOS and Windows entries always use the portable contract. This selection
+reflects the numerical architecture rather than the operating system alone.
 
 | LLVM host CPU | CI mode | Qualification |
 | --- | --- | --- |
 | `meteorlake` | strict | Strict validated; canonical reference architecture. |
 | `znver3` (AMD Zen 3) | strict | Strict validated. |
 | `emeraldrapids` | portable | Strict incompatible; numerical divergences observed. |
+| `icelake-server` | portable | Strict incompatible; numerical divergences observed. |
 | `sapphirerapids` | strict | Not yet qualified; evaluated strictly by default. |
 | `znver1`, `znver2`, `znver4`, `znver5` | strict | Not yet qualified; evaluated strictly by default. |
 | Other Linux architectures | strict | Not yet qualified; evaluated strictly by default. |

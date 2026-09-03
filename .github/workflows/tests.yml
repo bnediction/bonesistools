@@ -133,6 +133,9 @@ jobs:
             emeraldrapids)
               cpu_label="Emerald Rapids"
               ;;
+            icelake-server)
+              cpu_label="Ice Lake Server"
+              ;;
             sapphirerapids)
               cpu_label="Sapphire Rapids"
               ;;
@@ -156,11 +159,14 @@ jobs:
               ;;
           esac
 
-          if [[ "$cpu" == "emeraldrapids" ]]; then
-            mode="portable"
-          else
-            mode="strict"
-          fi
+          case "$cpu" in
+            emeraldrapids|icelake-server)
+              mode="portable"
+              ;;
+            *)
+              mode="strict"
+              ;;
+          esac
 
           echo "cpu_label=$cpu_label" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"

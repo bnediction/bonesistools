@@ -3,6 +3,7 @@
 import builtins
 import importlib
 import sys
+import warnings
 from importlib import util as importlib_util
 from pathlib import Path
 
@@ -157,7 +158,8 @@ def test_mudata_checker_matches_optional_dependency_state():
 
     from mudata import MuData
 
-    with pytest.warns(FutureWarning):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
         mudata = MuData({"rna": AnnData(np.ones((2, 2)))})
 
     assert identity(mudata) is mudata

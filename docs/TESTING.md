@@ -89,10 +89,10 @@ BONESISTOOLS_RUN_GOLDEN=1 pytest tests/golden --golden-mode=portable
 CI selects the contract from the numerical architecture. The GitHub-hosted
 Linux entry detects its CPU at runtime and uses the strict contract by default.
 Architectures with a confirmed numerical divergence are explicitly assigned
-the portable contract; this currently applies to Emerald Rapids. A newly
-observed Linux architecture therefore exercises the strict contract until its
-results have been reviewed and documented. The macOS and Windows entries
-always use the portable contract.
+the portable contract; this currently applies to Emerald Rapids and Ice Lake
+Server. A newly observed Linux architecture therefore exercises the strict
+contract until its results have been reviewed and documented. The macOS and
+Windows entries always use the portable contract.
 
 Regenerate expected outputs intentionally with:
 
