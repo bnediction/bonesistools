@@ -195,11 +195,14 @@ strictly until its results have been reviewed and documented. The macOS and
 Windows entries always use the portable contract. This selection reflects the
 numerical architecture rather than the operating system alone.
 
-| LLVM host CPU | CI mode | Status |
+| LLVM host CPU | CI mode | Qualification |
 | --- | --- | --- |
-| `meteorlake` | strict | Canonical reference architecture; strict suite validated. |
-| `emeraldrapids` | portable | Strict numerical divergences observed. |
-| Other Linux architectures | strict | Evaluated strictly until reviewed. |
+| `meteorlake` | strict | Strict validated; canonical reference architecture. |
+| `znver3` (AMD Zen 3) | strict | Strict validated. |
+| `emeraldrapids` | portable | Strict incompatible; numerical divergences observed. |
+| `sapphirerapids` | strict | Not yet qualified; evaluated strictly by default. |
+| `znver1`, `znver2`, `znver4`, `znver5` | strict | Not yet qualified; evaluated strictly by default. |
+| Other Linux architectures | strict | Not yet qualified; evaluated strictly by default. |
 
 The omics golden isolates dependencies between tested stages. A stage is
 collected and compared independently, then its frozen reference is supplied to

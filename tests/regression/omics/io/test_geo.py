@@ -55,8 +55,8 @@ class NonClosingStringIO(io.StringIO):
 def _fake_urlopen_from_html(monkeypatch, html):
     opened = []
 
-    def fake_urlopen(url):
-        opened.append(url)
+    def fake_urlopen(request):
+        opened.append(request)
         return FakeResponse(html.encode())
 
     monkeypatch.setattr(geo, "urlopen", fake_urlopen)
@@ -157,7 +157,7 @@ def test_geo_link_parser_keeps_decoded_anchor_hrefs_only():
 
 
 def test_geo_html_parsing_detects_10x_supplementary_files(monkeypatch):
-    _fake_urlopen_from_html(
+    opened = _fake_urlopen_from_html(
         monkeypatch,
         """
         <a href="GSM4138110_sample_matrix.mtx.gz">matrix</a>
@@ -175,6 +175,9 @@ def test_geo_html_parsing_detects_10x_supplementary_files(monkeypatch):
     assert urls["barcodes"].endswith("GSM4138110_sample_barcodes.tsv.gz")
     assert urls["features"].endswith("GSM4138110_sample_features.tsv.gz")
     assert urls["source"].endswith("/samples/GSM4138nnn/GSM4138110/suppl/")
+    assert len(opened) == 1
+    assert opened[0].full_url == urls["source"]
+    assert opened[0].get_header("User-agent") == "bonesistools"
 
 
 def test_geo_html_parsing_rejects_multiple_matrix_files(monkeypatch):

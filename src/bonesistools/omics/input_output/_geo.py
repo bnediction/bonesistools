@@ -202,9 +202,14 @@ def _gsm_urls(
     base_url = _gsm_base_url(gsm, geo_ftp_base=geo_ftp_base)
     parser = _LinkParser()
     try:
-        response = urlopen(base_url)
+        response = urlopen(Request(base_url, headers=_DOWNLOAD_HEADERS))
     except (IsADirectoryError, URLError):
-        response = urlopen(urljoin(base_url, "index.html"))
+        response = urlopen(
+            Request(
+                urljoin(base_url, "index.html"),
+                headers=_DOWNLOAD_HEADERS,
+            )
+        )
 
     with response:
         parser.feed(response.read().decode("utf-8", errors="replace"))
