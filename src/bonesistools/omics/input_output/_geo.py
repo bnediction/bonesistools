@@ -459,10 +459,10 @@ def _read_10x_mtx(
         )
 
     adata = AnnData(
-        X=counts,
         obs=pd.DataFrame(index=obs_names),
         var=var,
     )
+    adata.X = counts
     adata.obs.index.name = None
     adata.var.index.name = None
 

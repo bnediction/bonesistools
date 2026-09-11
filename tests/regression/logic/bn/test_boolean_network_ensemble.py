@@ -47,6 +47,25 @@ def test_boolean_network_ensemble_repr(bnet_ensemble):
     assert repr(empty) == "BooleanNetworkEnsemble(n_models=0, n_components=2)"
 
 
+def test_boolean_network_ensemble_accepts_hyphenated_symbol_rules():
+    network = bt.logic.bn.BooleanNetwork(
+        {
+            "HLA-DOA": "NKX3-1",
+            "NKX3-1": "HLA-DOA",
+        }
+    )
+    ensemble = bt.logic.bn.BooleanNetworkEnsemble(
+        components=network.components,
+    )
+
+    ensemble.append(network)
+
+    assert set(ensemble.to_influence_graph().edges(data="sign")) == {
+        ("HLA-DOA", "NKX3-1", 1),
+        ("NKX3-1", "HLA-DOA", 1),
+    }
+
+
 def test_boolean_network_ensemble_to_mpbn(bnet_ensemble):
     mpbn = pytest.importorskip("mpbn")
 

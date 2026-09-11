@@ -13,7 +13,13 @@ from typing import List as _List
 from ..._warnings import _warn_deprecated
 from ._algorithms import walks_from
 from ._distances import distance, similarity
-from ._influence_graph import AggregatedInfluenceGraph, InfluenceGraph
+from ._influence_graph import (
+    AggregatedInfluenceGraph,
+    InfluenceGraph,
+    ensemble_feedback_edges,
+    ensemble_feedback_graph,
+    ensemble_feedback_nodes,
+)
 from ._scoring import (
     infer_signed_interactions,
     infer_signed_interactions_from_walks,
@@ -26,6 +32,9 @@ __all__ = [
     "similarity",
     "AggregatedInfluenceGraph",
     "InfluenceGraph",
+    "ensemble_feedback_edges",
+    "ensemble_feedback_graph",
+    "ensemble_feedback_nodes",
     "infer_signed_interactions",
     "infer_signed_interactions_from_walks",
     "interaction_scores_from_walks",

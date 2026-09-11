@@ -71,6 +71,23 @@ def test_boolean_network_accepts_boolean_algebra_constants():
     assert bn["B"] is ba.FALSE
 
 
+def test_boolean_network_accepts_hyphenated_symbols_in_expression_rules():
+
+    source_ba = BooleanAlgebra(allowed_in_token=(".", ":", "_", "-"))
+    bn = bt.logic.bn.BooleanNetwork(
+        {
+            "HLA-DOA": source_ba.Symbol("NKX3-1"),
+            "NKX3-1": source_ba.Symbol("HLA-DOA"),
+        }
+    )
+
+    assert bn.components == {"HLA-DOA", "NKX3-1"}
+    assert set(bn.to_influence_graph().edges(data="sign")) == {
+        ("HLA-DOA", "NKX3-1", 1),
+        ("NKX3-1", "HLA-DOA", 1),
+    }
+
+
 def test_boolean_network_constructor_coerces_each_rule_once(monkeypatch):
     calls = []
     original = bt.logic.bn.BooleanNetwork._coerce_rule

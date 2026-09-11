@@ -131,6 +131,20 @@ def test_trajectory_uses_custom_graph_key_and_draws_labels(mini_adata):
     plt.close(fig)
 
 
+def test_trajectory_uses_default_graph_linewidth(mini_adata):
+    _add_trajectory_graph(mini_adata)
+
+    fig, ax = bt.omics.pl.trajectory(
+        mini_adata,
+        obs="cluster",
+        representation="X_pca",
+    )
+
+    assert len(ax.lines) == 1
+    assert ax.lines[0].get_linewidth() == 1.5
+    plt.close(fig)
+
+
 def test_trajectory_rotates_graph_with_embedding(mini_adata):
     _add_trajectory_graph(mini_adata)
 

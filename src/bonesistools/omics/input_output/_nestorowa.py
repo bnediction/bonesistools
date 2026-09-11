@@ -132,9 +132,11 @@ def _read_full_nestorowa(paths: Dict[str, Path]) -> AnnData:
     cell_types = cell_types.loc[cluster_ids.index, :]
     metadata, label_counts = _resolve_cell_metadata(cell_types, cluster_ids)
 
-    adata = AnnData(X=csr_matrix(read_counts.to_numpy()))
-    adata.obs_names = read_counts.index.astype(str).tolist()
-    adata.var_names = read_counts.columns.astype(str).tolist()
+    adata = AnnData(
+        obs=pd.DataFrame(index=read_counts.index.astype(str).tolist()),
+        var=pd.DataFrame(index=read_counts.columns.astype(str).tolist()),
+    )
+    adata.X = csr_matrix(read_counts.to_numpy())
 
     adata.obs["label"] = metadata.loc[adata.obs_names, "label"].astype("category")
     adata.obs["clusters"] = _numeric_cluster_categories(cluster_ids).loc[

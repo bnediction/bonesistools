@@ -95,6 +95,7 @@ if TYPE_CHECKING:
 
 NodeStyle = Literal["count", "stability"]
 _PyBoolNetPrimes = Dict[str, List[List[Dict[str, int]]]]
+_BOOLEAN_SYMBOL_CHARACTERS = (".", ":", "_", "-")
 
 
 class BooleanNetwork(Dict[str, Expression]):
@@ -187,7 +188,11 @@ class BooleanNetwork(Dict[str, Expression]):
             If `check=True` and a rule references an undefined component.
         """
 
-        self.ba = BooleanAlgebra() if ba is None else ba
+        self.ba = (
+            BooleanAlgebra(allowed_in_token=_BOOLEAN_SYMBOL_CHARACTERS)
+            if ba is None
+            else ba
+        )
         super().__init__()
 
         if rules is not None:
@@ -2105,7 +2110,11 @@ class BooleanNetworkEnsemble(MutableSequence[BooleanNetwork]):
                 "'components' and positional networks are mutually exclusive"
             )
 
-        self.__ba = BooleanAlgebra() if ba is None else ba
+        self.__ba = (
+            BooleanAlgebra(allowed_in_token=_BOOLEAN_SYMBOL_CHARACTERS)
+            if ba is None
+            else ba
+        )
         self._networks: List[BooleanNetwork] = []
         self._rule_cache: Dict[str, Expression] = {}
 
@@ -2370,6 +2379,22 @@ class BooleanNetworkEnsemble(MutableSequence[BooleanNetwork]):
         >>> graph.edge_frequency("B", "A", sign=1)
         1.0
 
+        Feedback in the union topology need not occur in a source network:
+
+        >>> ensemble = BooleanNetworkEnsemble(
+        ...     {"A": 0, "B": "A"},
+        ...     {"A": "B", "B": 0},
+        ... )
+        >>> graph = ensemble.to_influence_graph()
+        >>> sorted(graph.feedback_nodes())
+        ['A', 'B']
+        >>> individual = (
+        ...     network.to_influence_graph().feedback_nodes()
+        ...     for network in ensemble
+        ... )
+        >>> [sorted(nodes) for nodes in individual]
+        [[], []]
+
         Parameters
         ----------
         drop_isolates: bool (default: False)
@@ -2379,6 +2404,11 @@ class BooleanNetworkEnsemble(MutableSequence[BooleanNetwork]):
         -------
         AggregatedInfluenceGraph
             Aggregated signed influence graph.
+
+        Notes
+        -----
+        Edge counts and frequencies are marginal. Topological structures in the
+        result may combine edges from different source networks.
 
         Raises
         ------

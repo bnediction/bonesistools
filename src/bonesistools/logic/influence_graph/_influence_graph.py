@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from collections import Counter
 from collections.abc import Mapping as MappingInstance
 from itertools import product
 from typing import (
@@ -843,6 +844,11 @@ class InfluenceGraph(_MultiDiGraphBase):
         -------
         set of str
             Set of nodes participating in feedback structures.
+
+        Notes
+        -----
+        On an `AggregatedInfluenceGraph`, feedback is identified in the union
+        topology and need not occur in any individual source graph.
         """
 
         nodes = set()
@@ -2238,15 +2244,178 @@ class InfluenceGraph(_MultiDiGraphBase):
             seen.add(key)
 
 
+def _validate_influence_graph_ensemble(
+    graphs: Sequence[InfluenceGraph],
+) -> None:
+    """Validate influence graphs used by ensemble analyses."""
+
+    if not graphs:
+        raise ValueError("expected at least one influence graph")
+
+    for graph in graphs:
+        if not isinstance(graph, InfluenceGraph):
+            raise TypeError(
+                "unsupported graph type: expected InfluenceGraph but received "
+                f"{type(graph)}"
+            )
+
+
+def ensemble_feedback_graph(
+    *graphs: InfluenceGraph,
+    include_selfloops: bool = True,
+) -> "AggregatedInfluenceGraph":
+    """Aggregate signed edges participating in source-level feedback.
+
+    Each graph is analysed independently before aggregation. An edge count is
+    the number of input graphs in which that signed edge belongs to a feedback
+    component, not merely the number of graphs in which the edge exists.
+
+    Parameters
+    ----------
+    *graphs: InfluenceGraph
+        Influence graphs to analyse. At least one graph is required.
+    include_selfloops: bool (default: True)
+        Include self-loop edges as feedback.
+
+    Returns
+    -------
+    AggregatedInfluenceGraph
+        Feedback graph whose edge frequencies use all input graphs as the
+        denominator.
+
+    Raises
+    ------
+    TypeError
+        If an input is not an `InfluenceGraph`.
+    ValueError
+        If no graph is provided.
+    """
+
+    _validate_influence_graph_ensemble(graphs)
+    feedback_nodes = set()
+    feedback_edge_counts: Counter[Tuple[str, str, CircuitSign]] = Counter()
+
+    for graph in graphs:
+        component_by_node = {
+            node: component_index
+            for component_index, component in enumerate(
+                graph.strongly_connected_components(
+                    include_selfloops=include_selfloops,
+                )
+            )
+            for node in component
+        }
+        feedback_nodes.update(component_by_node)
+        graph_feedback_edges: Set[Tuple[str, str, CircuitSign]] = set()
+
+        for source, target, data in graph.edges(data=True):
+            if source == target and not include_selfloops:
+                continue
+
+            source_component = component_by_node.get(source)
+            target_component = component_by_node.get(target)
+
+            if source_component is not None and source_component == target_component:
+                sign = cast(CircuitSign, graph._normalize_sign(data["sign"]))
+                graph_feedback_edges.add((source, target, sign))
+
+        feedback_edge_counts.update(graph_feedback_edges)
+
+    aggregated = AggregatedInfluenceGraph(total=len(graphs))
+    aggregated.add_nodes_from(sorted(feedback_nodes))
+
+    for (source, target, sign), count in sorted(feedback_edge_counts.items()):
+        aggregated.add_edge(source, target, sign=sign, count=count)
+
+    return aggregated
+
+
+def ensemble_feedback_edges(
+    *graphs: InfluenceGraph,
+    include_selfloops: bool = True,
+) -> Set[Tuple[str, str, int]]:
+    """Return signed edges participating in feedback in any input graph.
+
+    Each graph is analysed independently. An edge is retained when both ends
+    belong to the same feedback-relevant strongly connected component.
+
+    Parameters
+    ----------
+    *graphs: InfluenceGraph
+        Influence graphs to analyse. At least one graph is required.
+    include_selfloops: bool (default: True)
+        Include self-loop edges as feedback.
+
+    Returns
+    -------
+    set of tuple
+        Union of `(source, target, sign)` feedback edges from the input graphs.
+
+    Raises
+    ------
+    TypeError
+        If an input is not an `InfluenceGraph`.
+    ValueError
+        If no graph is provided.
+    """
+
+    graph = ensemble_feedback_graph(
+        *graphs,
+        include_selfloops=include_selfloops,
+    )
+
+    return {
+        (source, target, int(data["sign"]))
+        for source, target, data in graph.edges(data=True)
+    }
+
+
+def ensemble_feedback_nodes(
+    *graphs: InfluenceGraph,
+    include_selfloops: bool = True,
+) -> Set[str]:
+    """Return feedback nodes found independently in any input graph.
+
+    Each graph is analysed before the resulting node sets are combined, so
+    feedback structures cannot be assembled from edges in different graphs.
+
+    Parameters
+    ----------
+    *graphs: InfluenceGraph
+        Influence graphs to analyse. At least one graph is required.
+    include_selfloops: bool (default: True)
+        Include singleton components containing a self-loop.
+
+    Returns
+    -------
+    set of str
+        Union of the feedback nodes found in the input graphs.
+
+    Raises
+    ------
+    TypeError
+        If an input is not an `InfluenceGraph`.
+    ValueError
+        If no graph is provided.
+    """
+
+    graph = ensemble_feedback_graph(
+        *graphs,
+        include_selfloops=include_selfloops,
+    )
+
+    return set(graph)
+
+
 class AggregatedInfluenceGraph(InfluenceGraph):
     """
     Influence graph aggregated across several Boolean networks or influence graphs.
 
     An `AggregatedInfluenceGraph` extends `InfluenceGraph` by requiring each
     edge to store an occurrence count. The count represents the number of
-    source graphs in which the signed influence was observed. The total number
-    of aggregated graphs is exposed through the `total` property and updated
-    through its validated setter.
+    source graphs contributing the signed influence under the aggregation rule.
+    The total number of aggregated graphs is exposed through the `total`
+    property and updated through its validated setter.
 
     Edge frequencies are not stored as edge attributes. They are computed as:
 
@@ -2262,6 +2431,13 @@ class AggregatedInfluenceGraph(InfluenceGraph):
 
     >>> graph.autoregulations()
     []
+
+    Notes
+    -----
+    The topology is the union of the source graphs. Counts and frequencies are
+    marginal: paths, strongly connected components and circuits may combine
+    edges from different sources and need not occur in any individual graph.
+    Source-level edge co-occurrence cannot be recovered from this object alone.
 
     Parameters
     ----------
@@ -3092,6 +3268,13 @@ class AggregatedInfluenceGraph(InfluenceGraph):
         -------
         AggregatedInfluenceGraph
             Aggregated influence graph induced by feedback nodes.
+
+        Notes
+        -----
+        Feedback is identified in the aggregated union topology. Returned nodes
+        need not participate in feedback in any individual source graph. Edge
+        frequencies remain marginal interaction frequencies, not feedback
+        participation frequencies.
         """
 
         feedback_nodes = self.feedback_nodes(
@@ -3221,8 +3404,8 @@ class AggregatedInfluenceGraph(InfluenceGraph):
             Graph reduction applied before rendering. If `None`, render the
             exact aggregated graph. If `"family"`, collapse structurally
             equivalent nodes into families. If `"feedback"`, render the
-            feedback-induced subgraph. If `"both"`, render the feedback-induced
-            subgraph with structural families collapsed.
+            feedback-induced subgraph of the aggregated union topology. If
+            `"both"`, also collapse structural families in that subgraph.
         bins: Iterable of float or None
             Ordered boundaries used to classify edge frequencies, where
             frequency is `count / total` and ranges from 0 to 1. If `None`,
@@ -3369,8 +3552,8 @@ class AggregatedInfluenceGraph(InfluenceGraph):
             Graph reduction applied before rendering. If `None`, render the
             exact aggregated graph. If `"family"`, collapse structurally
             equivalent nodes into families. If `"feedback"`, render the
-            feedback-induced subgraph. If `"both"`, render the feedback-induced
-            subgraph with structural families collapsed.
+            feedback-induced subgraph of the aggregated union topology. If
+            `"both"`, also collapse structural families in that subgraph.
         bins: Iterable of float or None
             Ordered boundaries used to classify edge frequencies, where
             frequency is `count / total` and ranges from 0 to 1. If `None`,
@@ -3533,8 +3716,8 @@ class AggregatedInfluenceGraph(InfluenceGraph):
             Graph reduction applied before rendering. If `None`, render the
             exact aggregated graph. If `"family"`, collapse structurally
             equivalent nodes into families. If `"feedback"`, render the
-            feedback-induced subgraph. If `"both"`, render the feedback-induced
-            subgraph with structural families collapsed.
+            feedback-induced subgraph of the aggregated union topology. If
+            `"both"`, also collapse structural families in that subgraph.
         bins: Iterable of float or None
             Ordered boundaries used to classify edge frequencies in
             family-based collapse modes, where frequency is `count / total`

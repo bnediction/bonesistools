@@ -107,8 +107,10 @@ def test_nestorowa_reads_source_files(monkeypatch, tmp_path):
         "missing": 1,
     }
 
+    counts = _as_csr(adata.X)
+    assert np.issubdtype(counts.dtype, np.integer)
     np.testing.assert_array_equal(
-        _as_csr(adata.X).toarray(),
+        counts.toarray(),
         np.array(
             [
                 [1, 0],

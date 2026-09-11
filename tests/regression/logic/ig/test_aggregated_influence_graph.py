@@ -8,6 +8,9 @@ import pytest
 from bonesistools.logic.influence_graph import (
     AggregatedInfluenceGraph,
     InfluenceGraph,
+    ensemble_feedback_edges,
+    ensemble_feedback_graph,
+    ensemble_feedback_nodes,
 )
 
 
@@ -52,6 +55,94 @@ def test_aggregated_influence_graph_is_public():
     from bonesistools import logic
 
     assert logic.ig.AggregatedInfluenceGraph is AggregatedInfluenceGraph
+    assert logic.ig.ensemble_feedback_edges is ensemble_feedback_edges
+    assert logic.ig.ensemble_feedback_graph is ensemble_feedback_graph
+    assert logic.ig.ensemble_feedback_nodes is ensemble_feedback_nodes
+
+
+def test_ensemble_feedback_helpers_prevent_cross_graph_cycles():
+    first = InfluenceGraph()
+    first.add_edge("A", "C", sign=1)
+    first.add_edge("C", "A", sign=1)
+    first.add_edge("A", "B", sign=1)
+
+    second = InfluenceGraph()
+    second.add_edge("B", "C", sign=1)
+    second.add_edge("C", "B", sign=1)
+    second.add_edge("B", "A", sign=1)
+
+    aggregated = AggregatedInfluenceGraph.from_influence_graphs(first, second)
+    feedback_graph = ensemble_feedback_graph(first, second)
+    feedback_edges = ensemble_feedback_edges(first, second)
+
+    assert aggregated.feedback_nodes() == {"A", "B", "C"}
+    assert set(feedback_graph) == {"A", "B", "C"}
+    assert _edge_counts(feedback_graph) == [
+        ("A", "C", 1, 1),
+        ("B", "C", 1, 1),
+        ("C", "A", 1, 1),
+        ("C", "B", 1, 1),
+    ]
+    assert ensemble_feedback_nodes(first, second) == {"A", "B", "C"}
+    assert feedback_edges == {
+        ("A", "C", 1),
+        ("B", "C", 1),
+        ("C", "A", 1),
+        ("C", "B", 1),
+    }
+    assert {("A", "B", 1), ("B", "A", 1)}.isdisjoint(feedback_edges)
+
+
+def test_ensemble_feedback_graph_counts_feedback_edge_occurrences():
+    feedback_graphs = []
+
+    for _ in range(2):
+        graph = InfluenceGraph()
+        graph.add_edge("A", "B", sign=1)
+        graph.add_edge("B", "A", sign=1)
+        feedback_graphs.append(graph)
+
+    non_feedback_graph = InfluenceGraph()
+    non_feedback_graph.add_edge("A", "B", sign=1)
+
+    graph = ensemble_feedback_graph(*feedback_graphs, non_feedback_graph)
+    ordinary = AggregatedInfluenceGraph.from_influence_graphs(
+        *feedback_graphs,
+        non_feedback_graph,
+    )
+
+    assert graph.total == 3
+    assert graph.edge_count("A", "B", sign=1) == 2
+    assert graph.edge_frequency("A", "B", sign=1) == pytest.approx(2 / 3)
+    assert graph.edge_count("B", "A", sign=1) == 2
+    assert graph.edge_frequency("B", "A", sign=1) == pytest.approx(2 / 3)
+    assert ordinary.edge_frequency("A", "B", sign=1) == 1
+
+
+def test_ensemble_feedback_helpers_can_exclude_selfloops():
+    graph = InfluenceGraph()
+    graph.add_edge("A", "A", sign=-1)
+
+    assert ensemble_feedback_nodes(graph) == {"A"}
+    assert ensemble_feedback_edges(graph) == {("A", "A", -1)}
+    assert ensemble_feedback_nodes(graph, include_selfloops=False) == set()
+    assert ensemble_feedback_edges(graph, include_selfloops=False) == set()
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        ensemble_feedback_edges,
+        ensemble_feedback_graph,
+        ensemble_feedback_nodes,
+    ],
+)
+def test_ensemble_feedback_helpers_validate_inputs(function):
+    with pytest.raises(ValueError, match="at least one influence graph"):
+        function()
+
+    with pytest.raises(TypeError, match="expected InfluenceGraph"):
+        function(cast(Any, nx.MultiDiGraph()))
 
 
 def test_doc_example_copy():

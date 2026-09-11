@@ -141,7 +141,7 @@ def graph_overlay(
     else:
         edge_graph = graph
 
-    line_kwargs = {"linewidth": 2.5, "zorder": 10}
+    line_kwargs = {"linewidth": 1.5, "zorder": 10}
     line_kwargs.update(kwargs)
     edge_curves = []
 

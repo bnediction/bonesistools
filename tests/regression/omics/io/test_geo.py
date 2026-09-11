@@ -421,7 +421,9 @@ def test_geo_from_geo_uses_cache_without_downloading(monkeypatch, tmp_path):
 
     assert isinstance(adata, ad.AnnData)
     assert adata.shape == (1, 1)
-    assert _as_csr(adata.X).toarray().tolist() == [[7]]
+    counts = _as_csr(adata.X)
+    assert np.issubdtype(counts.dtype, np.integer)
+    assert counts.toarray().tolist() == [[7]]
 
 
 def test_geo_from_geo_makes_duplicate_var_names_unique_before_anndata_warning(
