@@ -28,10 +28,10 @@ Two comparison contracts are available:
   exception is `hvg_loess.score`, compared with `rtol=0` and `atol=2e-15`; its
   selected genes, mask and ranks remain exact;
 * `portable` is selected for explicitly documented incompatible Linux
-  architectures, currently Emerald Rapids and Ice Lake Server, and is always
-  used by the macOS and Windows matrix entries. Stable structures remain exact,
-  narrowly varying floating-point stages use explicit tolerances, and
-  non-convex final embeddings are checked through numerical and
+  architectures, currently Emerald Rapids, Ice Lake Server and AMD Zen 4, and
+  is always used by the macOS and Windows matrix entries. Stable structures
+  remain exact, narrowly varying floating-point stages use explicit tolerances,
+  and non-convex final embeddings are checked through numerical and
   neighborhood-quality invariants.
 
 The mode is selected explicitly rather than inferred from the operating

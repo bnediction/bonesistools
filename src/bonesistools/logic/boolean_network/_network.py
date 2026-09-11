@@ -999,7 +999,7 @@ class BooleanNetwork(Dict[str, Expression]):
             self.ba.Symbol(name): self.ba.TRUE if value else self.ba.FALSE
             for name, value in configuration.items()
         }
-        value = self[component].subs(substitutions).simplify()
+        value = cast(Expression, self[component].subs(substitutions)).simplify()
         evaluated = _constant_expression_as_bool(self.ba, value)
 
         if evaluated is not None:
@@ -1052,7 +1052,7 @@ class BooleanNetwork(Dict[str, Expression]):
         next_configuration = {}
 
         for component, rule in self.items():
-            value = rule.subs(substitutions).simplify()
+            value = cast(Expression, rule.subs(substitutions)).simplify()
             evaluated = _constant_expression_as_bool(self.ba, value)
 
             if evaluated is not None:

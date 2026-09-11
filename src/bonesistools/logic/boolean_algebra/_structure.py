@@ -292,7 +292,7 @@ def _eval_as_bool(
         symbol: ba.TRUE if value else ba.FALSE for symbol, value in assignment.items()
     }
 
-    value = expr.subs(substitutions).simplify()
+    value = cast(Expression, expr.subs(substitutions)).simplify()
     evaluated = _constant_expression_as_bool(ba, value)
 
     if evaluated is not None:

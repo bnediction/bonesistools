@@ -111,7 +111,10 @@ def normalize(
     if sparse.issparse(matrix):
         normalized_matrix = cast(csr_matrix, cast(Any, matrix).tocsr(copy=True))
         if not np.issubdtype(normalized_matrix.dtype, np.floating):
-            normalized_matrix = normalized_matrix.astype(np.float32)
+            normalized_matrix = cast(
+                csr_matrix,
+                normalized_matrix.astype(np.float32),
+            )
 
         counts = np.asarray(normalized_matrix.sum(axis=1)).ravel()
         counts = counts / target_sum

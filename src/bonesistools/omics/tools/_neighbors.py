@@ -639,7 +639,7 @@ def _umap_connectivities_from_knn(
 
     transpose = graph.transpose()
     intersections = graph.multiply(transpose)
-    graph = graph + transpose - intersections
+    graph = cast(csr_matrix, graph + transpose - intersections)
     graph.eliminate_zeros()
 
     return cast(csr_matrix, graph.tocsr())
@@ -1245,7 +1245,7 @@ def _shared_neighborhood_weights(
     weights = cast(csr_matrix, weights.multiply(neighborhood_graph).tocsr())
     weights.eliminate_zeros()
     weights.sort_indices()
-    return weights.astype(np.float32, copy=False)
+    return cast(csr_matrix, weights.astype(np.float32, copy=False))
 
 
 def _weighted_jaccard_connectivities(
@@ -1292,7 +1292,10 @@ def _ranked_jaccard_connectivities(
 def _shared_neighbor_rank_matrix(source_distances: csr_matrix) -> csr_matrix:
     """Encode each neighbor by its one-based distance rank."""
 
-    ranks = _binary_neighborhood_graph(source_distances).astype(np.float32)
+    ranks = cast(
+        csr_matrix,
+        _binary_neighborhood_graph(source_distances).astype(np.float32),
+    )
     n_rows = cast(Tuple[int, int], source_distances.shape)[0]
     row_sizes = np.diff(source_distances.indptr)
     if row_sizes.size and row_sizes[0] and np.all(row_sizes == row_sizes[0]):

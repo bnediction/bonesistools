@@ -160,7 +160,7 @@ jobs:
           esac
 
           case "$cpu" in
-            emeraldrapids|icelake-server)
+            emeraldrapids|icelake-server|znver4)
               mode="portable"
               ;;
             *)
