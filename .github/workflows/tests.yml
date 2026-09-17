@@ -85,6 +85,7 @@ jobs:
 
   golden:
     name: golden (${{ matrix.label }}, ${{ matrix.mode }})
+    if: github.ref_type != 'tag'
     runs-on: ${{ matrix.os }}
     env:
       MPLBACKEND: Agg

@@ -44,6 +44,11 @@ Python 3.13 under macOS and Windows. Golden and reproducibility checks use
 independent matrices so their failures are reported separately from behavioral
 regressions.
 
+Golden jobs run for branch pushes and pull requests but are skipped when a
+release tag is created. Tags still run the regression matrix, while the publish
+workflow independently validates the wheel and source distribution before
+uploading them to PyPI.
+
 ## Reproducibility tests
 
 Reproducibility tests are for external scientific resources whose current
