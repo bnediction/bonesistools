@@ -21,6 +21,19 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Check release version
+        if: github.event_name == 'release'
+        shell: bash
+        run: |
+          package_version="$(python -c \
+            "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+          tag_version="${GITHUB_REF_NAME#v}"
+
+          if [[ "$package_version" != "$tag_version" ]]; then
+            echo "Release tag '$GITHUB_REF_NAME' does not match package version '$package_version'."
+            exit 1
+          fi
+
       - name: Install build tools
         run: pip install build twine
 
