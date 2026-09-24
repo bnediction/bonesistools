@@ -12,6 +12,8 @@ from sklearn.manifold import TSNE, trustworthiness
 from threadpoolctl import threadpool_limits
 from typing_extensions import Literal, Protocol
 
+from .._fingerprints import record_numerical_fingerprints
+
 
 class _TSNEDiagnosticsModule(Protocol):
     EARLY_EXAGGERATION: float
@@ -48,9 +50,15 @@ _PORTABLE_KL_RELATIVE_MARGIN = 0.1
 
 
 @pytest.fixture(scope="module")
-def tsne_diagnostics():
+def tsne_diagnostics(request):
 
-    return _tsne_diagnostics.run_tsne_diagnostics()
+    diagnostics = _tsne_diagnostics.run_tsne_diagnostics()
+    record_numerical_fingerprints(
+        request.config,
+        "tsne-diagnostics",
+        diagnostics,
+    )
+    return diagnostics
 
 
 def test_golden_tsne_numerical_checkpoints(

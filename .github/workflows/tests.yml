@@ -137,6 +137,9 @@ jobs:
             icelake-server)
               cpu_label="Ice Lake Server"
               ;;
+            graniterapids)
+              cpu_label="Granite Rapids"
+              ;;
             sapphirerapids)
               cpu_label="Sapphire Rapids"
               ;;
@@ -161,7 +164,7 @@ jobs:
           esac
 
           case "$cpu" in
-            emeraldrapids|icelake-server|znver4)
+            emeraldrapids|graniterapids|icelake-server|znver4)
               mode="portable"
               ;;
             *)

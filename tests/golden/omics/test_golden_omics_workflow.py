@@ -5,6 +5,7 @@ import pytest
 from sklearn.manifold import trustworthiness
 from typing_extensions import Literal
 
+from .._fingerprints import record_numerical_fingerprints
 from ._omics_workflow import (
     assert_array_keys,
     assert_close_arrays,
@@ -22,9 +23,15 @@ _STRICT_HVG_LOESS_SCORE_ATOL = 2e-15
 
 
 @pytest.fixture(scope="module")
-def golden_outputs():
+def golden_outputs(request):
 
-    return run_omics_workflow()
+    outputs = run_omics_workflow()
+    record_numerical_fingerprints(
+        request.config,
+        "omics-workflow",
+        outputs,
+    )
+    return outputs
 
 
 @pytest.mark.parametrize("name", available_expected_names())

@@ -7,6 +7,8 @@ from typing import Any, cast
 import pytest
 from typing_extensions import Literal
 
+from ._fingerprints import report_numerical_fingerprints
+
 _GOLDEN_ENV = "BONESISTOOLS_RUN_GOLDEN"
 _GOLDEN_DIR = Path(__file__).parent
 GoldenMode = Literal["strict", "portable"]
@@ -42,3 +44,8 @@ def pytest_collection_modifyitems(items):
 
         else:
             item.add_marker(skip)
+
+
+def pytest_terminal_summary(terminalreporter: Any, config: Any) -> None:
+
+    report_numerical_fingerprints(config, terminalreporter)

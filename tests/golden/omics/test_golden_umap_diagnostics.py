@@ -7,6 +7,7 @@ import pytest
 from llvmlite import binding
 from typing_extensions import Literal
 
+from .._fingerprints import record_numerical_fingerprints
 from ._umap_diagnostics import load_expected, run_umap_diagnostics
 
 _RAW_SPECTRAL_CHECKPOINT = "raw_spectral_layout"
@@ -17,9 +18,15 @@ _PORTABLE_CURVE_PARAMETER_RTOL = 1e-9
 
 
 @pytest.fixture(scope="module")
-def umap_diagnostics():
+def umap_diagnostics(request):
 
-    return run_umap_diagnostics()
+    diagnostics = run_umap_diagnostics()
+    record_numerical_fingerprints(
+        request.config,
+        "umap-diagnostics",
+        diagnostics,
+    )
+    return diagnostics
 
 
 def test_golden_umap_numerical_checkpoints(

@@ -190,11 +190,11 @@ bitwise equality for stored arrays. The sole numerical exception is
 selected genes remain exact. The GitHub-hosted Linux entry detects its CPU at
 runtime and uses the strict contract by default. Architectures with a confirmed
 numerical divergence are explicitly assigned the portable contract; this
-currently applies to Emerald Rapids, Ice Lake Server and AMD Zen 4. A newly
-observed Linux architecture runs strictly until its results have been reviewed
-and documented. The macOS and Windows entries always use the portable contract.
-This selection reflects the numerical architecture rather than the operating
-system alone.
+currently applies to Emerald Rapids, Granite Rapids, Ice Lake Server and AMD
+Zen 4. A newly observed Linux architecture runs strictly until its results have
+been reviewed and documented. The macOS and Windows entries always use the
+portable contract. This selection reflects the numerical architecture rather
+than the operating system alone.
 
 | LLVM host CPU | CI mode | Qualification |
 | --- | --- | --- |
@@ -202,10 +202,21 @@ system alone.
 | `znver3` (AMD Zen 3) | strict | Strict validated. |
 | `znver4` (AMD Zen 4) | portable | Strict incompatible; numerical divergences observed. |
 | `emeraldrapids` | portable | Strict incompatible; numerical divergences observed. |
+| `graniterapids` | portable | Strict incompatible; numerical divergences observed. |
 | `icelake-server` | portable | Strict incompatible; numerical divergences observed. |
 | `sapphirerapids` | strict | Not yet qualified; evaluated strictly by default. |
 | `znver1`, `znver2`, `znver5` | strict | Not yet qualified; evaluated strictly by default. |
 | Other Linux architectures | strict | Not yet qualified; evaluated strictly by default. |
+
+Every complete golden run computes a numerical family fingerprint from the
+actual omics workflow outputs and all UMAP and t-SNE diagnostic checkpoints.
+The SHA-256 includes each array's logical name, shape, data type and exact
+bytes. Two microarchitectures with the same
+`GOLDEN_NUMERICAL_FAMILY_SHA256` therefore belong to the same observed
+bitwise-numerical family for this golden suite. Per-stage and per-checkpoint
+fingerprints are reported alongside it to localize differences. These
+fingerprints supplement the acceptance mode: two portable runs may both pass
+while belonging to different exact numerical families.
 
 The omics golden isolates dependencies between tested stages. A stage is
 collected and compared independently, then its frozen reference is supplied to
