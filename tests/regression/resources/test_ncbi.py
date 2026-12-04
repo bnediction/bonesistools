@@ -502,6 +502,7 @@ def test_gene_identifiers_parse_bundled_gene_info_and_resolve_conflicts(tmp_path
         "name",
         "gene_id",
         "ensembl_id",
+        "auto",
         "MGI",
     )
     assert genesyn.valid_output_identifier_types == (

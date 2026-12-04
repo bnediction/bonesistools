@@ -28,7 +28,7 @@ import tempfile
 import warnings
 from collections.abc import Mapping as MappingInstance
 from collections.abc import Sequence as SequenceInstance
-from functools import partial
+from functools import lru_cache, partial
 from os import PathLike
 from pathlib import Path
 
@@ -227,7 +227,51 @@ class _Identifiers(NamedTuple):
     gene_type: str
 
 
+class _AmbiguousGeneIdentifier(ValueError):
+    gene_ids: Tuple[str, ...]
+
+    def __init__(self, namespace: str, gene: str, gene_ids: Sequence[str]) -> None:
+        self.gene_ids = tuple(gene_ids)
+        super().__init__(
+            f"ambiguous {namespace} identifier {gene!r}: "
+            f"NCBI Gene IDs {', '.join(gene_ids)}"
+        )
+
+
 _MISSING_STATE = object()
+_GENE_ID = re.compile(r"[1-9][0-9]*\Z")
+_ENSEMBL_GENE_ID = re.compile(r"ENS[A-Z]*G[0-9]{11}(?:\.[1-9][0-9]*)?\Z")
+_ENSEMBL_PREFIX = re.compile(r"ENS[A-Z]*[GTEPR]")
+_MIRBASE_GENE_ID = re.compile(r"MI[0-9]{7}\Z")
+_IMGT_GENE_NAME = re.compile(
+    r"(?:IG[HKL](?:[VDJ][0-9][A-Z0-9/-]*|[ACDEGM][0-9]*)"
+    r"|TR[ABDG](?:[VDJ][0-9][A-Z0-9/-]*|C[0-9]*))\Z"
+)
+_NAME_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
+_NON_GENE_PREFIXES = ("NM_", "NR_", "XM_", "XR_", "NP_", "XP_", "MIMAT")
+_NUMERIC_DATABASES = frozenset({"HGNC", "MGI", "MIM", "OMIM", "RGD"})
+
+
+def _database_input_forms(gene: str, database: str) -> Tuple[str, ...]:
+    """Accept a database's own prefix without stripping unrelated prefixes."""
+
+    prefixes = (f"{database}:",)
+    if database == "MIM":
+        prefixes += ("OMIM:",)
+    if database == "AllianceGenome":
+        namespace, separator, _ = gene.partition(":")
+        if separator and namespace != database:
+            prefixes += (f"{namespace}:",)
+
+    value = gene
+    for prefix in prefixes:
+        if gene.startswith(prefix):
+            value = gene[len(prefix) :]
+            break
+    forms = (gene, value, *(prefix + value for prefix in prefixes))
+    if database == "AllianceGenome" and not gene.startswith(prefixes[0]):
+        forms += (prefixes[0] + gene,)
+    return tuple(dict.fromkeys(forms))
 
 
 class GeneIdentifiers:
@@ -310,11 +354,16 @@ class GeneIdentifiers:
     converter and `to_dataframe()` to inspect its gene identifiers and
     metadata.
 
+    `input_type="auto"` follows `detect_identifier_types()` order. If detected
+    types resolve to different genes, a warning identifies the matches and
+    the first valid match is used. Such warnings are emitted even when
+    `show_warnings=False`, once per identifier while cached.
+
     Raises
     ------
     ValueError
         If `organism`, identifier types, database names or axis values are
-        unsupported.
+        unsupported, or explicitly typed database aliases identify different genes.
     AttributeError
         If an output identifier type has no corresponding conversion method.
     RuntimeError
@@ -330,6 +379,9 @@ class GeneIdentifiers:
     _valid_output_identifier_types: Tuple[str, ...]
     _gene_aliases_mapping: Dict[str, Any]
     _latest_gene_info_archive: Optional[Path]
+    _gene_id_resolvers: Dict[str, Callable[[str], Optional[str]]]
+    _conversion_functions: Dict[Tuple[str, str, bool], Callable[..., Optional[str]]]
+    _identifier_type_detector: Optional[Callable[[str], Tuple[str, ...]]]
 
     _READ_ONLY_ATTRIBUTES: FrozenSet[str] = frozenset(
         {
@@ -374,6 +426,24 @@ class GeneIdentifiers:
                 f"{name!r} is read-only; use reset() to reconfigure GeneIdentifiers"
             )
         object.__setattr__(self, name, value)
+
+    def __getstate__(self) -> Dict[str, Any]:
+        return {
+            key: value
+            for key, value in self.__dict__.items()
+            if key
+            not in (
+                "_gene_id_resolvers",
+                "_conversion_functions",
+                "_identifier_type_detector",
+            )
+        }
+
+    def __setstate__(self, state: Dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._gene_id_resolvers = {}
+        self._conversion_functions = {}
+        self._identifier_type_detector = None
 
     def __call__(
         self,
@@ -444,7 +514,7 @@ class GeneIdentifiers:
         self,
         gene: str,
         *,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
         output_type: Union[
             Literal["symbol", "ncbi_symbol", "gene_id", "ensembl_id"], str
         ] = "symbol",
@@ -456,7 +526,7 @@ class GeneIdentifiers:
         ----------
         gene: str
             Identifier of the gene of interest.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -470,10 +540,24 @@ class GeneIdentifiers:
         str or None
             Converted gene identifier, or None if no match is found.
 
+        Raises
+        ------
+        ValueError
+            If equivalent input forms identify different NCBI genes and
+            `input_type` is explicit.
+
         Notes
         -----
         Valid identifier types are available from
         `valid_input_identifier_types` and `valid_output_identifier_types`.
+        A database's prefix may be included or omitted when its input type is
+        explicit. Ensembl gene versions are ignored for lookup; output formats
+        remain those of the selected resource.
+
+        `auto` detects each identifier independently, so mixed types are
+        accepted. Different types resolving to the same gene are equivalent.
+        Conflicting matches emit a warning and use the first valid match in
+        detection order; use an explicit `input_type` to override the choice.
         """
 
         convert = self.__conversion_function(
@@ -486,7 +570,7 @@ class GeneIdentifiers:
         self,
         genes: Sequence[str],
         *,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
         output_type: Union[
             Literal["symbol", "ncbi_symbol", "gene_id", "ensembl_id"], str
         ] = "symbol",
@@ -502,7 +586,7 @@ class GeneIdentifiers:
         ----------
         genes: Sequence[str]
             Gene identifiers to convert.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -549,7 +633,7 @@ class GeneIdentifiers:
         self,
         hypercube: "Hypercube",
         *,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
         output_type: Union[
             Literal["symbol", "ncbi_symbol", "gene_id", "ensembl_id"], str
         ] = "symbol",
@@ -562,7 +646,7 @@ class GeneIdentifiers:
         ----------
         hypercube: Hypercube
             Hypercube whose explicitly specified components are converted.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -615,7 +699,7 @@ class GeneIdentifiers:
         self,
         interaction_list: InteractionList,
         *,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
         output_type: Union[
             Literal["symbol", "ncbi_symbol", "gene_id", "ensembl_id"], str
         ] = "symbol",
@@ -630,7 +714,7 @@ class GeneIdentifiers:
         ----------
         interaction_list: Sequence[Tuple[str, str, Dict[str, int]]]
             Sequence of `(source, target, attributes)` interactions.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -686,7 +770,7 @@ class GeneIdentifiers:
         df: DataFrame,
         *,
         axis: Axis = 0,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
         output_type: Union[
             Literal["symbol", "ncbi_symbol", "gene_id", "ensembl_id"], str
         ] = "symbol",
@@ -702,7 +786,7 @@ class GeneIdentifiers:
         axis: {0, 1, "index", "columns"} (default: 0)
             If 0 or `"index"`, convert `df.index`. If 1 or `"columns"`,
             convert `df.columns`.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -751,7 +835,7 @@ class GeneIdentifiers:
         self,
         graph: Graph[Any],
         *,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
         output_type: Union[
             Literal["symbol", "ncbi_symbol", "gene_id", "ensembl_id"], str
         ] = "symbol",
@@ -764,7 +848,7 @@ class GeneIdentifiers:
         ----------
         graph: nx.Graph
             Graph whose node identifiers are converted.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -816,7 +900,7 @@ class GeneIdentifiers:
         self,
         bn: "BooleanNetworkLike",
         *,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
         output_type: Union[
             Literal["symbol", "ncbi_symbol", "gene_id", "ensembl_id"], str
         ] = "symbol",
@@ -829,7 +913,7 @@ class GeneIdentifiers:
         ----------
         bn: BooleanNetworkLike
             BooleanNetworkLike object whose component identifiers are converted.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -1020,6 +1104,9 @@ class GeneIdentifiers:
             "_databases",
             "_valid_input_identifier_types",
             "_valid_output_identifier_types",
+            "_gene_id_resolvers",
+            "_conversion_functions",
+            "_identifier_type_detector",
         )
         previous_state = {
             attribute: getattr(self, attribute, _MISSING_STATE)
@@ -1087,7 +1174,7 @@ class GeneIdentifiers:
     def contains(
         self,
         *genes: str,
-        identifier_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        identifier_type: Union[InputIdentifierType, str] = "name",
     ) -> List[bool]:
         """
         Test whether gene identifiers are present in the synonym resource.
@@ -1106,7 +1193,7 @@ class GeneIdentifiers:
         ----------
         *genes: str
             Gene identifiers to test.
-        identifier_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        identifier_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Identifier type used to interpret `genes`.
 
@@ -1119,7 +1206,8 @@ class GeneIdentifiers:
         Raises
         ------
         ValueError
-            If `identifier_type` is not supported.
+            If `identifier_type` is not supported or equivalent input forms
+            identify different NCBI genes with an explicit type.
         """
 
         if identifier_type == "name":
@@ -1129,12 +1217,12 @@ class GeneIdentifiers:
         if identifier_type == "gene_id":
             return [gene in self._gene_aliases_mapping["gene_id"] for gene in genes]
 
-        if identifier_type == "ensembl_id":
-            return [gene in self._gene_aliases_mapping["ensembl_id"] for gene in genes]
-
-        if identifier_type in self.databases:
-            database_mapping = self._gene_aliases_mapping["databases"][identifier_type]
-            return [gene in database_mapping for gene in genes]
+        if (
+            identifier_type in ("ensembl_id", "auto")
+            or identifier_type in self.databases
+        ):
+            resolve = self.__gene_id_resolver(identifier_type)
+            return [resolve(gene) is not None for gene in genes]
 
         raise ValueError(
             f"invalid argument value for 'identifier_type': "
@@ -1142,10 +1230,58 @@ class GeneIdentifiers:
             f"but received {identifier_type!r}"
         )
 
+    def detect_identifier_types(self, *genes: str) -> List[Tuple[str, ...]]:
+        """Recognize supported input types without requiring a known gene.
+
+        Parameters
+        ----------
+        *genes: str
+            Identifiers to classify, preserving their order and original values.
+
+        Examples
+        --------
+        >>> ids = identifiers(organism="human")
+        >>> ids.detect_identifier_types("TP53", "7157", "ENSG99999999999.2")
+        [('name',), ('gene_id',), ('ensembl_id',)]
+
+        Returns
+        -------
+        list of tuple of str
+            Candidate types accepted by `input_type`. Positive integers mean
+            NCBI Gene IDs; Ensembl gene IDs may include a version. Database
+            prefixes identify namespaces available in this resource. Other
+            plausible symbols or aliases yield `name`. Empty or malformed
+            structured identifiers yield an empty tuple. Multiple types can
+            describe the same identifier, without implying different genes.
+
+        Notes
+        -----
+        Recognition does not guarantee a conversion in the selected organism
+        or resource version. Use `contains()` to check availability.
+        Names precede database matches; an explicit database prefix takes
+        priority over compatible secondary namespaces. Other databases are
+        ordered alphabetically.
+        """
+
+        detect = self.__identifier_type_detector()
+        detected: Dict[str, Tuple[str, ...]] = {}
+        results = []
+        for gene in genes:
+            if not isinstance(gene, str):
+                raise TypeError("gene identifiers must be strings")
+            if gene in detected:
+                results.append(detected[gene])
+                continue
+
+            result = detect(gene)
+            detected[gene] = result
+            results.append(result)
+        return results
+
     def find(
         self,
         *genes: str,
-        identifier_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        identifier_type: Union[InputIdentifierType, str] = "name",
     ) -> List[str]:
         """
         Return gene identifiers found in the synonym resource.
@@ -1162,7 +1298,7 @@ class GeneIdentifiers:
         ----------
         *genes: str
             Gene identifiers to test.
-        identifier_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        identifier_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Identifier type used to interpret `genes`.
 
@@ -1190,7 +1326,7 @@ class GeneIdentifiers:
     def get_gene_id(
         self,
         gene: str,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
     ) -> Optional[str]:
         """
         Return the NCBI gene ID for a gene identifier.
@@ -1199,7 +1335,7 @@ class GeneIdentifiers:
         ----------
         gene: str
             Identifier of the gene of interest.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are listed
             in `databases`.
@@ -1219,23 +1355,9 @@ class GeneIdentifiers:
                 warnings.warn(f"no correspondence for gene '{gene}'", stacklevel=10)
             return None
 
-        if input_type == "gene_id":
-            if gene in self._gene_aliases_mapping["gene_id"]:
-                return gene
-        elif input_type == "ensembl_id":
-            gene_id = self._gene_aliases_mapping["ensembl_id"].get(gene)
-            if gene_id is not None:
-                return gene_id
-        elif input_type in self.databases:
-            gene_id = self._gene_aliases_mapping["databases"][input_type].get(gene)
-            if gene_id is not None:
-                return gene_id
-        else:
-            raise ValueError(
-                f"invalid argument value for 'input_type': "
-                f"expected 'name', 'gene_id', 'ensembl_id' or one of "
-                f"{self.databases} but received {input_type!r}"
-            )
+        gene_id = self.__gene_id_resolver(input_type)(gene)
+        if gene_id is not None:
+            return gene_id
 
         if self.show_warnings:
             warnings.warn(
@@ -1248,7 +1370,7 @@ class GeneIdentifiers:
     def get_ncbi_symbol(
         self,
         gene: str,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
     ) -> Optional[str]:
         """
         Return the NCBI symbol for a gene identifier.
@@ -1257,7 +1379,7 @@ class GeneIdentifiers:
         ----------
         gene: str
             Identifier of the gene of interest.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -1285,7 +1407,7 @@ class GeneIdentifiers:
     def get_symbol(
         self,
         gene: str,
-        input_type: Union[Literal["name", "gene_id", "ensembl_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
     ) -> Optional[str]:
         """
         Return the nomenclature symbol for a gene identifier.
@@ -1294,7 +1416,7 @@ class GeneIdentifiers:
         ----------
         gene: str
             Identifier of the gene of interest.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
@@ -1323,7 +1445,7 @@ class GeneIdentifiers:
     def get_ensembl_id(
         self,
         gene: str,
-        input_type: Union[Literal["name", "gene_id"], str] = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
     ) -> Optional[str]:
         """
         Return the Ensembl ID for a gene identifier.
@@ -1332,7 +1454,8 @@ class GeneIdentifiers:
         ----------
         gene: str
             Identifier of the gene of interest.
-        input_type: 'name' | 'gene_id' | <database> (default: 'name')
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
+            (default: 'name')
             Input gene identifier type. Valid database-specific values are
             listed in `databases`.
 
@@ -1360,7 +1483,7 @@ class GeneIdentifiers:
         self,
         gene: str,
         database: str,
-        input_type: InputIdentifierType = "name",
+        input_type: Union[InputIdentifierType, str] = "name",
     ) -> Optional[str]:
         """
         Return a database-defined gene alias for a gene identifier.
@@ -1372,7 +1495,8 @@ class GeneIdentifiers:
         database: <database>
             Organism-related database name providing gene identifiers.
             See `databases` for valid database names.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' (default: 'name')
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
+            (default: 'name')
             Input gene identifier type.
 
         Returns
@@ -1653,9 +1777,7 @@ class GeneIdentifiers:
                     factory=lambda: self.__parse_ncbi_gene_info(latest_archive),
                 )
             else:
-                self._gene_aliases_mapping = self.__parse_ncbi_gene_info(
-                    self.ncbi_file
-                )
+                self._gene_aliases_mapping = self.__parse_ncbi_gene_info(self.ncbi_file)
         finally:
             if self.version == "latest":
                 self.__unlink_if_exists(self.ncbi_file)
@@ -1672,6 +1794,7 @@ class GeneIdentifiers:
             "name",
             "gene_id",
             "ensembl_id",
+            "auto",
             *databases,
         )
         self._valid_output_identifier_types = (
@@ -1681,6 +1804,9 @@ class GeneIdentifiers:
             "ensembl_id",
             *databases,
         )
+        self._gene_id_resolvers = {}
+        self._conversion_functions = {}
+        self._identifier_type_detector = None
 
     def _iter_gene_identifiers(self) -> Iterator[Tuple[str, _Identifiers]]:
         """Iterate over internal gene IDs and their identifier records."""
@@ -1690,6 +1816,165 @@ class GeneIdentifiers:
     def __initialize_mappings(self, show_warnings: bool) -> None:
 
         self._initialize_mappings(show_warnings=show_warnings)
+
+    def __identifier_type_detector(self) -> Callable[[str], Tuple[str, ...]]:
+        """Share namespace recognition between detection and auto conversion."""
+
+        if self._identifier_type_detector is not None:
+            return self._identifier_type_detector
+
+        prefixes: Dict[str, List[str]] = {}
+        database_mappings = self._gene_aliases_mapping["databases"]
+        databases = sorted(self.databases)
+        for database in databases:
+            prefixes.setdefault(database, []).append(database)
+            if database == "MIM":
+                prefixes.setdefault("OMIM", []).append(database)
+        if "AllianceGenome" in self.databases:
+            for namespace in ("HGNC", "MGI", "RGD", "SGD", "ZFIN", "FlyBase", "WB"):
+                if namespace in prefixes:
+                    prefixes[namespace].append("AllianceGenome")
+
+        def detect(gene: str) -> Tuple[str, ...]:
+            if not isinstance(gene, str):
+                raise TypeError("gene identifiers must be strings")
+            candidates = []
+            namespace, separator, value = gene.partition(":")
+            if _GENE_ID.fullmatch(gene):
+                candidates.append("gene_id")
+            elif _ENSEMBL_GENE_ID.fullmatch(gene):
+                candidates.append("ensembl_id")
+            elif separator:
+                valid_value = bool(value) and not value.isspace()
+                if namespace in _NUMERIC_DATABASES:
+                    valid_value = _GENE_ID.fullmatch(value) is not None
+                elif namespace == "miRBase":
+                    valid_value = _MIRBASE_GENE_ID.fullmatch(value) is not None
+                if valid_value:
+                    candidates.extend(prefixes.get(namespace, ()))
+            elif _MIRBASE_GENE_ID.fullmatch(gene):
+                if "miRBase" in self.databases:
+                    candidates.append("miRBase")
+            elif not (
+                _ENSEMBL_PREFIX.match(gene) or gene.startswith(_NON_GENE_PREFIXES)
+            ):
+                if _NAME_LETTER.search(gene):
+                    candidates.append("name")
+                    for database in databases:
+                        if gene in database_mappings[database] or (
+                            database == "IMGT/GENE-DB"
+                            and _IMGT_GENE_NAME.fullmatch(gene)
+                        ):
+                            candidates.append(database)
+            return tuple(dict.fromkeys(candidates))
+
+        self._identifier_type_detector = detect
+        return detect
+
+    def __gene_id_resolver(self, input_type: str) -> Callable[[str], Optional[str]]:
+        """Bind hash lookups once for each namespace and resource snapshot."""
+
+        cached = self._gene_id_resolvers.get(input_type)
+        if cached is not None:
+            return cached
+
+        mappings = self._gene_aliases_mapping
+        if input_type == "auto":
+            detect = self.__identifier_type_detector()
+            resolvers: Dict[str, Callable[[str], Optional[str]]] = {}
+
+            @lru_cache(maxsize=65536)
+            def resolve_auto(gene: str) -> Optional[str]:
+                matches = []
+                for namespace in detect(gene):
+                    resolver = resolvers.get(namespace)
+                    if resolver is None:
+                        resolver = self.__gene_id_resolver(namespace)
+                        resolvers[namespace] = resolver
+                    try:
+                        gene_id = resolver(gene)
+                    except _AmbiguousGeneIdentifier as ambiguity:
+                        matches.extend(
+                            (namespace, value) for value in ambiguity.gene_ids
+                        )
+                        continue
+                    if gene_id is not None:
+                        matches.append((namespace, gene_id))
+                if not matches:
+                    return None
+
+                namespace, gene_id = matches[0]
+                if any(other != gene_id for _, other in matches):
+                    details = ", ".join(
+                        f"{candidate}: NCBI Gene ID {value}"
+                        for candidate, value in matches
+                    )
+                    warnings.warn(
+                        f"ambiguous identifier {gene!r} with input_type='auto': "
+                        f"{details}; using {namespace}: NCBI Gene ID {gene_id}. "
+                        "Specify input_type explicitly to override this choice.",
+                        stacklevel=3,
+                    )
+                return gene_id
+
+            def resolve(gene: str) -> Optional[str]:
+                return resolve_auto(gene)
+
+        elif input_type == "name":
+            name_mapping = mappings["name"]
+
+            def resolve(gene: str) -> Optional[str]:
+                return name_mapping.get(gene.upper())
+
+        elif input_type == "gene_id":
+            gene_ids = mappings["gene_id"]
+
+            def resolve(gene: str) -> Optional[str]:
+                return gene if gene in gene_ids else None
+
+        elif input_type == "ensembl_id":
+            ensembl_mapping = mappings["ensembl_id"]
+
+            def resolve(gene: str) -> Optional[str]:
+                gene_id = ensembl_mapping.get(gene)
+                if gene_id is None and "." in gene and _ENSEMBL_GENE_ID.fullmatch(gene):
+                    gene_id = ensembl_mapping.get(gene.rsplit(".", 1)[0])
+                return gene_id
+
+        elif input_type in self.databases:
+            aliases: Dict[str, str] = {}
+            ambiguous: Dict[str, List[str]] = {}
+            for gene, gene_id in mappings["databases"][input_type].items():
+                for alias in _database_input_forms(gene, input_type):
+                    previous = aliases.setdefault(alias, gene_id)
+                    if previous != gene_id:
+                        alternatives = ambiguous.setdefault(alias, [previous])
+                        if gene_id not in alternatives:
+                            alternatives.append(gene_id)
+
+            if not ambiguous:
+                lookup = aliases.get
+
+                def resolve(gene: str) -> Optional[str]:
+                    return lookup(gene)
+            else:
+
+                def resolve(gene: str) -> Optional[str]:
+                    if gene in ambiguous:
+                        raise _AmbiguousGeneIdentifier(
+                            input_type, gene, ambiguous[gene]
+                        )
+                    return aliases.get(gene)
+
+        else:
+            raise ValueError(
+                f"invalid argument value for 'input_type': "
+                f"expected 'name', 'gene_id', 'ensembl_id', 'auto' or one of "
+                f"{self.databases} but received {input_type!r}"
+            )
+
+        self._gene_id_resolvers[input_type] = resolve
+        return resolve
 
     def __conversion_function(
         self,
@@ -1705,7 +1990,7 @@ class GeneIdentifiers:
             'ensembl_id' | <database> (default: 'symbol')
             Output gene identifier type. Valid database-specific values are
             listed in `databases`.
-        input_type: 'name' | 'gene_id' | 'ensembl_id' | <database>
+        input_type: 'name' | 'gene_id' | 'ensembl_id' | 'auto' | <database>
             (default: 'name')
             Input gene identifier type.
 
@@ -1721,6 +2006,11 @@ class GeneIdentifiers:
         `valid_output_identifier_types`.
         """
 
+        cache_key = (input_type, output_type, self.show_warnings)
+        cached = self._conversion_functions.get(cache_key)
+        if cached is not None:
+            return cached
+
         builtin_output_types = (
             "gene_id",
             "symbol",
@@ -1729,30 +2019,34 @@ class GeneIdentifiers:
         )
         if output_type in builtin_output_types:
             if not self.show_warnings:
-                return self.__fast_conversion_function(
+                convert = self.__fast_conversion_function(
                     input_type=input_type,
                     output_type=output_type,
                 )
-            return partial(
-                getattr(self, f"get_{output_type}"),
-                input_type=input_type,
-            )
-
-        if output_type in self.databases:
+            else:
+                convert = partial(
+                    getattr(self, f"get_{output_type}"),
+                    input_type=input_type,
+                )
+        elif output_type in self.databases:
             if not self.show_warnings:
-                return self.__fast_conversion_function(
+                convert = self.__fast_conversion_function(
                     input_type=input_type,
                     output_type=output_type,
                 )
-            return partial(
-                self.get_alias_from_database,
-                database=output_type,
-                input_type=input_type,
+            else:
+                convert = partial(
+                    self.get_alias_from_database,
+                    database=output_type,
+                    input_type=input_type,
+                )
+        else:
+            raise AttributeError(
+                f"'{self.__class__.__name__}' object has no attribute "
+                f"'get_{output_type}'"
             )
-
-        raise AttributeError(
-            f"'{self.__class__.__name__}' object has no attribute 'get_{output_type}'"
-        )
+        self._conversion_functions[cache_key] = convert
+        return convert
 
     def __fast_conversion_function(
         self,
@@ -1761,40 +2055,8 @@ class GeneIdentifiers:
     ) -> Callable[..., Optional[str]]:
         """Build a warning-free identifier converter for repeated lookups."""
 
-        mappings = self._gene_aliases_mapping
-        identifiers_by_gene_id = mappings["gene_id"]
-
-        if input_type == "name":
-            input_mapping = mappings["name"]
-
-            def resolve_gene_id(gene: str) -> Optional[str]:
-                return input_mapping.get(gene.upper())
-
-        elif input_type == "gene_id":
-
-            def resolve_gene_id(gene: str) -> Optional[str]:
-                return gene if gene in identifiers_by_gene_id else None
-
-        elif input_type == "ensembl_id":
-            input_mapping = mappings["ensembl_id"]
-
-            def resolve_gene_id(gene: str) -> Optional[str]:
-                return input_mapping.get(gene)
-
-        elif input_type in self.databases:
-            input_mapping = mappings["databases"][input_type]
-
-            def resolve_gene_id(gene: str) -> Optional[str]:
-                return input_mapping.get(gene)
-
-        else:
-
-            def resolve_gene_id(gene: str) -> Optional[str]:
-                raise ValueError(
-                    f"invalid argument value for 'input_type': "
-                    f"expected 'name', 'gene_id', 'ensembl_id' or one of "
-                    f"{self.databases} but received {input_type!r}"
-                )
+        identifiers_by_gene_id = self._gene_aliases_mapping["gene_id"]
+        resolve_gene_id = self.__gene_id_resolver(input_type)
 
         if output_type == "gene_id":
             return resolve_gene_id

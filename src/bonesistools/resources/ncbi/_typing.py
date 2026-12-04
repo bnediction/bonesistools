@@ -4,7 +4,7 @@ from typing import Any
 
 from typing_extensions import Literal, Protocol
 
-InputIdentifierType = Literal["name", "gene_id", "ensembl_id"]
+InputIdentifierType = Literal["name", "gene_id", "ensembl_id", "auto"]
 OutputIdentifierType = Literal[
     "symbol",
     "ncbi_symbol",
