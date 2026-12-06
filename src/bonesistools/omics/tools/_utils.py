@@ -93,7 +93,8 @@ def get_expression(
     Raises
     ------
     ValueError
-        If `use_raw` and `layer` are both specified.
+        If `use_raw` and `layer` are both specified, or `use_raw=True` and
+        `adata.raw` is absent.
     """
 
     if use_raw and layer is not None:
@@ -106,9 +107,15 @@ def get_expression(
         var_names = adata.var_names
         var = adata.var
     elif use_raw:
-        matrix = adata.raw.X
-        var_names = adata.raw.var_names
-        var = adata.raw.var
+        raw = adata.raw
+        if raw is None:
+            raise ValueError(
+                "invalid argument value for 'use_raw': "
+                "adata.raw is required when use_raw=True"
+            )
+        matrix = raw.X
+        var_names = raw.var_names
+        var = raw.var
     else:
         matrix = adata.X
         var_names = adata.var_names
@@ -145,8 +152,7 @@ def get_expression(
             if missing:
                 formatted_missing = ", ".join(repr(variable) for variable in missing)
                 raise KeyError(
-                    "variable(s) not found in adata.raw.var_names: "
-                    f"{formatted_missing}"
+                    f"variable(s) not found in adata.raw.var_names: {formatted_missing}"
                 )
             mask = var_names.isin(variables)
         else:
@@ -398,8 +404,7 @@ def _resolve_obsm_argument(
         _warn_deprecated_argument("use_rep", "obsm", stacklevel=stacklevel)
         if obsm is not _UNSET:
             raise TypeError(
-                "received both 'obsm' and deprecated 'use_rep'; "
-                "please use only 'obsm'"
+                "received both 'obsm' and deprecated 'use_rep'; please use only 'obsm'"
             )
         obsm = use_rep
     elif obsm is _UNSET:

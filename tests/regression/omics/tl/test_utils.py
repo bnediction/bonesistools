@@ -57,6 +57,19 @@ def test_get_expression_rejects_raw_and_layer(mini_adata):
         )
 
 
+@pytest.mark.parametrize("copy", [False, True])
+@pytest.mark.parametrize("var_subset", [None, "selected", ["g1"]])
+def test_get_expression_requires_raw_when_requested(mini_adata, copy, var_subset):
+    assert mini_adata.raw is None
+    with pytest.raises(ValueError, match="adata.raw is required"):
+        bt.omics.tl.get_expression(
+            mini_adata,
+            use_raw=True,
+            var_subset=var_subset,
+            copy=copy,
+        )
+
+
 def test_get_expression_selects_variable_subset(mini_adata):
     raw_adata = mini_adata.copy()
     raw_adata.var_names = ["raw_g1", "raw_g2", "raw_g3"]

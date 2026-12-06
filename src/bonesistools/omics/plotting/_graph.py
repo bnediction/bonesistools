@@ -544,7 +544,7 @@ def _paga_graph(
 ) -> nx.Graph[Any]:
 
     categories = adata.obs[obs].cat.categories
-    representation_mtx = adata.obsm[representation]
+    representation_mtx = cast(np.ndarray, adata.obsm[representation])
     barycenters = {
         category: np.nanmean(representation_mtx[adata.obs[obs] == category], axis=0)
         for category in categories

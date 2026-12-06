@@ -82,6 +82,27 @@ def test_paga_graph_matches_scanpy_transition_orientation(
     assert np.allclose(graph.nodes["B"]["pos"], expected_mini_cluster_barycenters["B"])
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_paga_barycenters_preserve_dtype_and_ignore_missing_coordinates(
+    mini_adata, dtype
+):
+    _add_paga_edges(mini_adata)
+    coordinates = np.array(mini_adata.obsm["X_pca"], dtype=dtype)
+    coordinates[0, 0] = np.nan
+    mini_adata.obsm["X_pca"] = coordinates
+    original = coordinates.copy()
+
+    graph = graph_plotting._paga_graph(
+        mini_adata, obs="cluster", representation="X_pca", edges="paga_edges"
+    )
+
+    np.testing.assert_array_equal(
+        graph.nodes["A"]["pos"], np.array([0.2, 0.05, 1.05], dtype=dtype)
+    )
+    assert graph.nodes["A"]["pos"].dtype == dtype
+    np.testing.assert_array_equal(mini_adata.obsm["X_pca"], original)
+
+
 def test_paga_graph_reads_nested_connectivities_as_undirected(mini_adata):
     bt.omics.tl.paga(mini_adata, groupby="cluster")
 
