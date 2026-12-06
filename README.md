@@ -140,6 +140,10 @@ Install all optional dependencies:
 pip install "bonesistools[all]"
 ```
 
+Pillow 13 security fixes require Python 3.11 or newer. Legacy Python versions
+remain supported but cannot install that release; avoid processing untrusted
+images in those environments.
+
 Install the development version:
 
 ```sh

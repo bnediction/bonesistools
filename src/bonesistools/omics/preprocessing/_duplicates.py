@@ -333,8 +333,8 @@ def _consensus_value(values: Any) -> Any:
 def _metadata_values_equal(left: Any, right: Any) -> bool:
 
     try:
-        left_is_nan = bool(np.isscalar(left) and np.isnan(left))
-        right_is_nan = bool(np.isscalar(right) and np.isnan(right))
+        left_is_nan = bool(np.isscalar(left) and np.isnan(cast(Any, left)))
+        right_is_nan = bool(np.isscalar(right) and np.isnan(cast(Any, right)))
     except TypeError:
         left_is_nan = False
         right_is_nan = False

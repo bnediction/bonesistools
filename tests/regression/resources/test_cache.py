@@ -4,7 +4,9 @@ import io
 import os
 import sys
 from email.message import Message
+from http.client import IncompleteRead
 from pathlib import Path
+from ssl import SSLCertVerificationError, SSLEOFError
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -24,6 +26,13 @@ def isolated_cache(monkeypatch, tmp_path):
     root = tmp_path / "bonesistools"
     monkeypatch.setattr(cache, "_user_cache_path", lambda: root)
     return root
+
+
+@pytest.fixture
+def retry_delays(monkeypatch):
+    delays = []
+    monkeypatch.setattr(cache.time, "sleep", delays.append)
+    return delays
 
 
 def test_cache_path_uses_current_platform_directory():
@@ -282,6 +291,7 @@ def test_stale_download_is_revalidated_with_http_metadata(
 def test_stale_download_is_available_when_refresh_fails(
     isolated_cache,
     monkeypatch,
+    retry_delays,
 ):
     monkeypatch.setattr(
         cache,
@@ -313,11 +323,13 @@ def test_stale_download_is_available_when_refresh_fails(
         )
 
     assert result.read_bytes() == b"cached"
+    assert retry_delays == [1, 2]
 
 
 def test_incomplete_download_never_replaces_the_cache(
     isolated_cache,
     monkeypatch,
+    retry_delays,
 ):
     monkeypatch.setattr(
         cache,
@@ -336,3 +348,167 @@ def test_incomplete_download_never_replaces_the_cache(
     archive_dir = isolated_cache / "omnipath" / "archives"
     assert list(archive_dir.glob("*.tsv")) == []
     assert list(archive_dir.glob("*.tmp")) == []
+    assert retry_delays == [1, 2]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionResetError("connection reset by peer"),
+        TimeoutError("timeout"),
+        URLError("temporarily offline"),
+        IncompleteRead(b"partial", 10),
+        SSLEOFError("unexpected EOF"),
+    ],
+)
+def test_transient_connection_failure_retries_a_fresh_get(
+    isolated_cache, monkeypatch, retry_delays, error
+):
+    calls = []
+
+    def urlopen(request):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            raise error
+        return _Response(b"complete", {"Content-Length": "8"})
+
+    monkeypatch.setattr(cache, "urlopen", urlopen)
+    result = cache._cached_download(
+        "https://example.test/archive.tsv",
+        resource="omnipath",
+        category="archives",
+        max_age=None,
+    )
+    assert result.read_bytes() == b"complete"
+    assert len(calls) == 2
+    assert retry_delays == [1]
+
+
+def test_connection_reset_mid_transfer_cleans_partial_data_before_retry(
+    isolated_cache, monkeypatch, retry_delays
+):
+    class ResetResponse(_Response):
+        def read(self, size=-1):
+            if self.tell():
+                raise ConnectionResetError("connection reset by peer")
+            return super().read(size)
+
+    responses = iter(
+        [
+            ResetResponse(b"partial", {"Content-Length": "20"}),
+            _Response(b"complete", {"Content-Length": "8", "ETag": '"complete"'}),
+        ]
+    )
+    monkeypatch.setattr(cache, "urlopen", lambda request: next(responses))
+    result = cache._cached_download(
+        "https://example.test/archive.tsv",
+        resource="omnipath",
+        category="archives",
+        max_age=None,
+    )
+    assert result.read_bytes() == b"complete"
+    assert list(result.parent.glob("*.tmp")) == []
+    assert cache._read_metadata(
+        result.with_name(result.name + ".json"), "https://example.test/archive.tsv"
+    ) == {"etag": '"complete"'}
+    assert retry_delays == [1]
+
+
+def test_truncated_response_is_retried_without_caching_its_prefix(
+    isolated_cache, monkeypatch, retry_delays
+):
+    responses = iter(
+        [
+            _Response(b"partial", {"Content-Length": "20"}),
+            _Response(b"complete", {"Content-Length": "8"}),
+        ]
+    )
+    monkeypatch.setattr(cache, "urlopen", lambda request: next(responses))
+    result = cache._cached_download(
+        "https://example.test/archive.tsv",
+        resource="omnipath",
+        category="archives",
+        max_age=None,
+    )
+    assert result.read_bytes() == b"complete"
+    assert retry_delays == [1]
+    assert list(result.parent.glob("*.tmp")) == []
+
+
+def test_persistent_reset_stops_after_three_attempts(
+    isolated_cache, monkeypatch, retry_delays
+):
+    calls = []
+
+    def urlopen(request):
+        calls.append(request.full_url)
+        raise ConnectionResetError("connection reset by peer")
+
+    monkeypatch.setattr(cache, "urlopen", urlopen)
+    with pytest.raises(ConnectionResetError):
+        cache._cached_download(
+            "https://example.test/archive.tsv",
+            resource="omnipath",
+            category="archives",
+            max_age=None,
+        )
+    assert len(calls) == 3
+    assert retry_delays == [1, 2]
+    assert list((isolated_cache / "omnipath" / "archives").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_attempts"), [(404, 1), (403, 1), (503, 3), (429, 3)]
+)
+def test_only_transient_http_errors_are_retried(
+    isolated_cache, monkeypatch, retry_delays, status, expected_attempts
+):
+    calls = []
+
+    def urlopen(request):
+        calls.append(request.full_url)
+        raise HTTPError(request.full_url, status, "unavailable", Message(), None)
+
+    monkeypatch.setattr(cache, "urlopen", urlopen)
+    with pytest.raises(HTTPError):
+        cache._cached_download(
+            "https://example.test/archive.tsv",
+            resource="omnipath",
+            category="archives",
+            max_age=None,
+        )
+    assert len(calls) == expected_attempts
+    assert retry_delays == ([1, 2] if expected_attempts > 1 else [])
+
+
+def test_certificate_verification_failures_are_not_retried(
+    isolated_cache, monkeypatch, retry_delays
+):
+    def urlopen(request):
+        raise URLError(SSLCertVerificationError("certificate verify failed"))
+
+    monkeypatch.setattr(cache, "urlopen", urlopen)
+    with pytest.raises(URLError):
+        cache._cached_download(
+            "https://example.test/archive.tsv",
+            resource="omnipath",
+            category="archives",
+            max_age=None,
+        )
+    assert retry_delays == []
+
+
+def test_filesystem_errors_are_not_retried(isolated_cache, monkeypatch, retry_delays):
+    def fail_write(*args):
+        raise PermissionError("read-only cache")
+
+    monkeypatch.setattr(cache, "urlopen", lambda request: _Response(b"data"))
+    monkeypatch.setattr(cache, "_write_response", fail_write)
+    with pytest.raises(PermissionError):
+        cache._cached_download(
+            "https://example.test/archive.tsv",
+            resource="omnipath",
+            category="archives",
+            max_age=None,
+        )
+    assert retry_delays == []

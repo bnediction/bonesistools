@@ -164,7 +164,7 @@ jobs:
           esac
 
           case "$cpu" in
-            emeraldrapids|graniterapids|icelake-server|znver4)
+            emeraldrapids|graniterapids|icelake-server|znver4|znver5)
               mode="portable"
               ;;
             *)
@@ -182,6 +182,7 @@ jobs:
         env:
           BONESISTOOLS_RUN_GOLDEN: "1"
           NUMBA_CACHE_DIR: ${{ runner.temp }}/numba-golden-${{ steps.golden-mode.outputs.mode }}
+          BONESISTOOLS_GOLDEN_FINGERPRINTS: ${{ runner.temp }}/golden-fingerprints/main.json
         run: >-
           pytest tests/golden -q
           --golden-mode=${{ steps.golden-mode.outputs.mode }}
@@ -191,6 +192,7 @@ jobs:
         env:
           BONESISTOOLS_RUN_GOLDEN: "1"
           NUMBA_CACHE_DIR: ${{ runner.temp }}/numba-golden-portable
+          BONESISTOOLS_GOLDEN_FINGERPRINTS: ${{ runner.temp }}/golden-fingerprints/main.json
         run: pytest tests/golden -q --golden-mode=portable
 
       - name: Check generic CPU UMAP golden
@@ -199,9 +201,19 @@ jobs:
           BONESISTOOLS_RUN_GOLDEN: "1"
           NUMBA_CPU_NAME: "generic"
           NUMBA_CACHE_DIR: ${{ runner.temp }}/numba-generic
+          BONESISTOOLS_GOLDEN_FINGERPRINTS: ${{ runner.temp }}/golden-fingerprints/generic-umap.json
         run: >-
           pytest tests/golden/omics/test_golden_umap_diagnostics.py -q
           --golden-mode=portable
+
+      - name: Save golden numerical fingerprints
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-fingerprints-${{ matrix.os }}
+          path: ${{ runner.temp }}/golden-fingerprints/*.json
+          if-no-files-found: warn
+          retention-days: 90
 
   regression:
     name: ${{ matrix.test-mode }} (${{ matrix.label }}, ${{ matrix.python-version }})

@@ -95,9 +95,10 @@ CI selects the contract from the numerical architecture. The GitHub-hosted
 Linux entry detects its CPU at runtime and uses the strict contract by default.
 Architectures with a confirmed numerical divergence are explicitly assigned
 the portable contract; this currently applies to Emerald Rapids, Granite
-Rapids, Ice Lake Server and AMD Zen 4. A newly observed Linux architecture
-therefore exercises the strict contract until its results have been reviewed
-and documented. The macOS and Windows entries always use the portable contract.
+Rapids, Ice Lake Server, AMD Zen 4 and AMD Zen 5. A newly observed Linux
+architecture therefore exercises the strict contract until its results have
+been reviewed and documented. The macOS and Windows entries always use the
+portable contract.
 
 Each golden job publishes a `GOLDEN_NUMERICAL_FAMILY_SHA256` in its job
 summary. This fingerprint combines the exact numerical outputs from the omics
@@ -105,6 +106,25 @@ workflow and the UMAP and t-SNE checkpoints. Equal fingerprints identify
 machines with bitwise-identical numerical behavior across the complete golden
 profile; component fingerprints locate the first family-level difference. A
 portable pass alone does not imply equal fingerprints.
+
+The downloadable `golden-fingerprints-<os>` artifacts contain JSON reports with
+the global and component hashes, CPU, numerical dependency versions and test
+status, including after assertion failures. To save a local report:
+
+```bash
+BONESISTOOLS_RUN_GOLDEN=1 BONESISTOOLS_GOLDEN_FINGERPRINTS=/tmp/golden-main.json \
+  pytest tests/golden --golden-mode=strict
+```
+
+Group downloaded or local reports into a persistent family inventory:
+
+```bash
+python -m tests.golden.group_families reports/*.json --output numerical-families.json
+```
+
+Only complete, identical profiles share a family. Partial runs, such as the
+generic-CPU UMAP diagnostic, are listed separately. Matching hashes do not by
+themselves establish that a run passed its acceptance tests.
 
 Regenerate expected outputs intentionally with:
 

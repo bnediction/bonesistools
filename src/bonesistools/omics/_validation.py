@@ -60,8 +60,7 @@ def _as_anndata_axis(
 
     expected = "'obs', 'var' or 'both'" if allow_both else "'obs' or 'var'"
     raise ValueError(
-        f"invalid argument value for 'axis': expected {expected} "
-        f"but received {axis!r}"
+        f"invalid argument value for 'axis': expected {expected} but received {axis!r}"
     )
 
 
@@ -122,7 +121,7 @@ def _as_var_subset(adata: AnnData, var_subset: VarSubset) -> Optional[np.ndarray
         formatted_missing = ", ".join(repr(variable) for variable in missing)
         raise KeyError(f"variable(s) not found in adata.var_names: {formatted_missing}")
 
-    mask = np.asarray(adata.var_names.isin(requested_counts.keys()), dtype=bool)
+    mask = np.asarray(adata.var_names.isin(variables), dtype=bool)
     if not bool(mask.any()):
         raise ValueError(
             "invalid argument value for 'var_subset': no variables selected"

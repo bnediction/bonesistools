@@ -191,21 +191,22 @@ selected genes remain exact. The GitHub-hosted Linux entry detects its CPU at
 runtime and uses the strict contract by default. Architectures with a confirmed
 numerical divergence are explicitly assigned the portable contract; this
 currently applies to Emerald Rapids, Granite Rapids, Ice Lake Server and AMD
-Zen 4. A newly observed Linux architecture runs strictly until its results have
-been reviewed and documented. The macOS and Windows entries always use the
-portable contract. This selection reflects the numerical architecture rather
-than the operating system alone.
+Zen 4 and Zen 5. A newly observed Linux architecture runs strictly until its
+results have been reviewed and documented. The macOS and Windows entries
+always use the portable contract. This selection reflects the numerical
+architecture rather than the operating system alone.
 
 | LLVM host CPU | CI mode | Qualification |
 | --- | --- | --- |
 | `meteorlake` | strict | Strict validated; canonical reference architecture. |
 | `znver3` (AMD Zen 3) | strict | Strict validated. |
 | `znver4` (AMD Zen 4) | portable | Strict incompatible; numerical divergences observed. |
+| `znver5` (AMD Zen 5) | portable | Strict incompatible; numerical divergences observed. |
 | `emeraldrapids` | portable | Strict incompatible; numerical divergences observed. |
 | `graniterapids` | portable | Strict incompatible; numerical divergences observed. |
 | `icelake-server` | portable | Strict incompatible; numerical divergences observed. |
 | `sapphirerapids` | strict | Not yet qualified; evaluated strictly by default. |
-| `znver1`, `znver2`, `znver5` | strict | Not yet qualified; evaluated strictly by default. |
+| `znver1`, `znver2` | strict | Not yet qualified; evaluated strictly by default. |
 | Other Linux architectures | strict | Not yet qualified; evaluated strictly by default. |
 
 Every complete golden run computes a numerical family fingerprint from the
@@ -217,6 +218,15 @@ bitwise-numerical family for this golden suite. Per-stage and per-checkpoint
 fingerprints are reported alongside it to localize differences. These
 fingerprints supplement the acceptance mode: two portable runs may both pass
 while belonging to different exact numerical families.
+
+CI preserves these hashes and their CPU, platform and dependency metadata in
+the `golden-fingerprints-<os>` JSON artifacts, even after failed assertions.
+The generic-CPU UMAP diagnostic has a separate, partial report and is never
+treated as a complete family. Local observations can be exported through
+`BONESISTOOLS_GOLDEN_FINGERPRINTS` and compared with
+`python -m tests.golden.group_families`; see [TESTING.md](TESTING.md#golden-tests).
+Reviewed local observations are kept under `tests/golden/observed/`, separately
+from expected arrays. No family membership is inferred from a CPU name alone.
 
 The omics golden isolates dependencies between tested stages. A stage is
 collected and compared independently, then its frozen reference is supplied to

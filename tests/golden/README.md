@@ -29,9 +29,9 @@ Two comparison contracts are available:
   selected genes, mask and ranks remain exact;
 * `portable` is selected for explicitly documented incompatible Linux
   architectures, currently Emerald Rapids, Granite Rapids, Ice Lake Server and
-  AMD Zen 4, and is always used by the macOS and Windows matrix entries. Stable
-  structures remain exact, narrowly varying floating-point stages use explicit
-  tolerances, and non-convex final embeddings are checked through numerical
+  AMD Zen 4 and Zen 5, and is always used by the macOS and Windows matrix
+  entries. Stable structures remain exact, narrowly varying floating-point
+  stages use explicit tolerances, and non-convex final embeddings are checked through numerical
   and neighborhood-quality invariants.
 
 The mode is selected explicitly rather than inferred from the operating
@@ -49,6 +49,13 @@ all recorded numerical array names, shapes, data types and bytes are exactly
 identical, independently of whether the assertions used `strict` or
 `portable`. GitHub Actions writes the family and component fingerprints to the
 job summary, including when a golden assertion fails.
+It also preserves JSON reports in downloadable `golden-fingerprints-<os>`
+artifacts, with CPU and numerical dependency metadata. Use
+`python -m tests.golden.group_families reports/*.json --output families.json`
+to group complete matching reports; partial profiles remain separate.
+Reviewed local reports are retained under `observed/`, starting with the
+Meteor Lake run of 2026-12-06. These observations record numerical families;
+they do not replace the frozen expected arrays or change acceptance criteria.
 
 ## Layout
 

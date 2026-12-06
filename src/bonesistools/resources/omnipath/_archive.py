@@ -175,9 +175,9 @@ def load_interactions_version(
     if resource == "dorothea":
         return _deduplicate_dorothea(result, compatibility=compatibility)
 
-    return result.drop_duplicates(
-        subset=["source", "target", "sign"]
-    ).reset_index(drop=True)
+    return result.drop_duplicates(subset=["source", "target", "sign"]).reset_index(
+        drop=True
+    )
 
 
 def _format_signed_interactions(
@@ -315,7 +315,7 @@ def _filter_organism_interactions(
     tax_target = interactions["ncbi_tax_id_target"].astype(str)
     target_mask = (tax_source == target_tax_id) & (tax_target == target_tax_id)
 
-    if target_mask.any():
+    if bool(target_mask.any()):
         return cast(pd.DataFrame, interactions[target_mask]), False
 
     human_mask = (tax_source == "9606") & (tax_target == "9606")

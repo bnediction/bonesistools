@@ -5,6 +5,7 @@ Management of locally cached biological resources.
 
 Current remote resources are reused for up to 72 hours before revalidation.
 Versioned archives remain cached until explicitly removed.
+Transient failures allow up to three download attempts without caching partial data.
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ import sys
 import tempfile
 import time
 import warnings
+from http.client import IncompleteRead
 from pathlib import Path
+from ssl import SSLCertVerificationError, SSLEOFError
 from typing import Dict, List, Mapping, Optional, cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -28,6 +31,8 @@ from typing_extensions import Protocol
 _CACHE_RESOURCES = ("hcop", "ncbi", "omnipath")
 _DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 _DOWNLOAD_HEADERS = {"User-Agent": "bonesistools"}
+_DOWNLOAD_ATTEMPTS = 3
+_RETRYABLE_HTTP_STATUSES = frozenset((408, 429, 500, 502, 503, 504))
 
 __all__ = [
     "clear",
@@ -39,6 +44,10 @@ class _DownloadResponse(Protocol):
     headers: Mapping[str, str]
 
     def read(self, size: int = -1) -> bytes: ...
+
+
+class _IncompleteDownloadError(ConnectionError):
+    pass
 
 
 def path(resource: Optional[str] = None) -> Path:
@@ -127,17 +136,7 @@ def _cached_download(
 
     request = Request(url, headers=headers)
     try:
-        with urlopen(request) as raw_response:
-            response = cast(_DownloadResponse, raw_response)
-            _write_response(cache_file, response)
-            _write_metadata(
-                metadata_file,
-                {
-                    "url": url,
-                    "etag": response.headers.get("ETag"),
-                    "last_modified": response.headers.get("Last-Modified"),
-                },
-            )
+        _download_response(request, cache_file, metadata_file)
     except HTTPError as error:
         if error.code == 304 and cache_file.exists():
             cache_file.touch()
@@ -146,13 +145,51 @@ def _cached_download(
             _warn_stale_cache(resource_name, url, error)
             return cache_file
         raise
-    except (OSError, URLError) as error:
+    except (OSError, URLError, IncompleteRead) as error:
         if cache_file.exists():
             _warn_stale_cache(resource_name, url, error)
             return cache_file
         raise
 
     return cache_file
+
+
+def _download_response(request: Request, cache_file: Path, metadata_file: Path) -> None:
+    """Retry transient GET failures, restarting each atomic transfer."""
+
+    for attempt in range(_DOWNLOAD_ATTEMPTS):
+        try:
+            with urlopen(request) as raw_response:
+                response = cast(_DownloadResponse, raw_response)
+                _write_response(cache_file, response)
+                _write_metadata(
+                    metadata_file,
+                    {
+                        "url": request.full_url,
+                        "etag": response.headers.get("ETag"),
+                        "last_modified": response.headers.get("Last-Modified"),
+                    },
+                )
+            return
+        except (
+            URLError,
+            ConnectionError,
+            TimeoutError,
+            IncompleteRead,
+            SSLEOFError,
+        ) as error:
+            if (
+                isinstance(error, HTTPError)
+                and error.code not in _RETRYABLE_HTTP_STATUSES
+            ):
+                raise
+            if isinstance(error, URLError) and isinstance(
+                error.reason, SSLCertVerificationError
+            ):
+                raise
+            if attempt == _DOWNLOAD_ATTEMPTS - 1:
+                raise
+            time.sleep(2**attempt)
 
 
 def _user_cache_path() -> Path:
@@ -267,7 +304,7 @@ def _write_response(cache_file: Path, response: _DownloadResponse) -> None:
                 downloaded += len(chunk)
 
         if expected_size is not None and downloaded != expected_size:
-            raise OSError(
+            raise _IncompleteDownloadError(
                 f"incomplete download: expected {expected_size} bytes but "
                 f"received {downloaded}"
             )

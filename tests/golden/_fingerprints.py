@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import platform
 from pathlib import Path
 from typing import Any, Dict, Iterator, Mapping, Optional, Tuple
 
 import numpy as np
+
+from bonesistools._metadata import _installed_version
 
 _PROFILE_ATTRIBUTE = "_bonesistools_golden_numerical_fingerprints"
 _PROFILE_SCHEMA = b"bonesistools-golden-numerical-profile-v1"
@@ -64,6 +68,32 @@ def report_numerical_fingerprints(config: Any, terminalreporter: Any) -> None:
     for component in sorted(profile):
         terminalreporter.write_line(f"{component}: {profile[component]}")
 
+    report_path = os.environ.get("BONESISTOOLS_GOLDEN_FINGERPRINTS")
+    if report_path:
+        report = {
+            "schema": _PROFILE_SCHEMA.decode("ascii"),
+            "complete": complete,
+            "sha256": fingerprint,
+            "components": dict(sorted(profile.items())),
+            "golden_mode": config.getoption("--golden-mode"),
+            "tests_failed": len(terminalreporter.stats.get("failed", ()))
+            + len(terminalreporter.stats.get("error", ())),
+            "environment": _runtime_metadata(),
+            "source_revision": os.environ.get("GITHUB_SHA"),
+            "github_run_id": os.environ.get("GITHUB_RUN_ID"),
+            "github_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+        }
+        try:
+            output = Path(report_path).expanduser()
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(
+                json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+        except OSError as error:
+            terminalreporter.write_line(
+                f"could not write golden fingerprints to {report_path!r}: {error}"
+            )
+
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path is None:
         return
@@ -104,6 +134,38 @@ def _profile(config: Any) -> Dict[str, str]:
         profile = {}
         setattr(config, _PROFILE_ATTRIBUTE, profile)
     return profile
+
+
+def _runtime_metadata() -> Dict[str, Any]:
+
+    try:
+        from llvmlite.binding import get_host_cpu_name
+
+        host_cpu = get_host_cpu_name()
+    except (ImportError, RuntimeError):
+        host_cpu = "unknown"
+
+    packages = (
+        "numpy",
+        "scipy",
+        "pandas",
+        "scikit-learn",
+        "scikit-misc",
+        "umap-learn",
+        "numba",
+        "llvmlite",
+    )
+    return {
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "host_cpu": host_cpu,
+        "python": platform.python_version(),
+        "packages": {name: _installed_version(name) for name in packages},
+        "numerical_settings": {
+            name: os.environ.get(name)
+            for name in ("NUMBA_CPU_NAME", "NUMBA_CPU_FEATURES", "OPENBLAS_CORETYPE")
+        },
+    }
 
 
 def _profile_fingerprint(profile: Mapping[str, str]) -> str:
